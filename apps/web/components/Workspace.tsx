@@ -56,8 +56,12 @@ export function Workspace({ sessionId }: { sessionId?: string }) {
   const [schemaDrawerOpen, setSchemaDrawerOpen] = useState(false);
   useEffect(() => {
     if (sessionId || localStorage.getItem("cg-about-seen")) return;
-    localStorage.setItem("cg-about-seen", "1");
-    const t = setTimeout(() => setSchemaDrawerOpen(true), 0);
+    // Mark it seen only once it opens: in dev, React runs this effect twice and the first run's
+    // cleanup cancels the timer.
+    const t = setTimeout(() => {
+      localStorage.setItem("cg-about-seen", "1");
+      setSchemaDrawerOpen(true);
+    }, 0);
     return () => clearTimeout(t);
   }, [sessionId]);
 

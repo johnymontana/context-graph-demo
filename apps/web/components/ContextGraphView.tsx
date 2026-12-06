@@ -131,14 +131,16 @@ export function ContextGraphView({
     graphData,
   );
 
-  // Update internal graph data when prop changes
-  useEffect(() => {
+  // Adopt a new graphData prop during render (not in an effect), resetting expansions. An effect
+  // would cost an extra commit per prop change, which adds up while a chat turn is streaming.
+  const [prevGraphData, setPrevGraphData] = useState(graphData);
+  if (graphData !== prevGraphData) {
+    setPrevGraphData(graphData);
     if (graphData) {
       setInternalGraphData(graphData);
-      // Reset expanded nodes when new graph data comes in
       setExpandedNodeIds(new Set());
     }
-  }, [graphData]);
+  }
 
   // Notify parent when decision nodes change (excluding schema nodes)
   useEffect(() => {
@@ -165,7 +167,11 @@ export function ContextGraphView({
         (node.properties.name as string) ||
         (node.properties.first_name as string) ||
         (node.properties.decision_type as string) ||
-        node.id.slice(0, 8);
+        (node.properties.account_number as string) ||
+        (node.properties.transaction_id as string) ||
+        (node.properties.alert_number as string) ||
+        (node.properties.ticket_number as string) ||
+        primaryLabel;
 
       // Add count to caption for schema nodes
       if (isSchemaNode && count !== undefined) {

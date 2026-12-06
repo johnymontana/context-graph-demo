@@ -267,10 +267,17 @@ function AssistantMessage({ message, disabled, onAnswer, onDecisionSelect }: {
   onDecisionSelect: (d: Decision) => void;
 }) {
   const tools = toolParts(message);
+  // `tools` is a new array on every render (one per stream event), so key the merged graph on the
+  // calls that carry one. A fresh graph object per event makes the graph view re-sync its state on
+  // every event, and a long turn then trips React's nested-update limit inside eve's stream handler.
+  const graphParts = tools.filter((t) => graphOf(t) !== null);
+  const graphKey = graphParts.map((t) => t.callId).join(",");
+  const graphPartsRef = useRef(graphParts);
+  graphPartsRef.current = graphParts;
   const graph = useMemo(() => {
-    const gs = tools.map(graphOf).filter((g): g is GraphData => g !== null);
+    const gs = graphPartsRef.current.map(graphOf).filter((g): g is GraphData => g !== null);
     return gs.length ? mergeGraphs(gs) : null;
-  }, [tools]);
+  }, [graphKey]);
   const streaming = message.metadata?.status === "streaming";
   const approvals = tools.filter((t) => t.interaction?.status === "open" && t.interaction.request.kind === "approval");
   const recorded = tools.filter((t) => t.name === "record_decision" && t.state === "completed");
