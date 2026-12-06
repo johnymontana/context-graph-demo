@@ -8,8 +8,14 @@ import { eveChannel } from "eve/channels/eve";
 //
 // EVE_PUBLIC=false turns the demo into a gated deployment: only Vercel OIDC (your servers, the eve
 // TUI) and local development are accepted; put your app's session auth in front of them.
+//
+// TEMPORARY: BotID is off so the deployed demo can be tested with scripted (non-browser) clients.
+// Revert this PR to turn it back on; the browser still sends the challenge headers. While it's off,
+// the firewall rate limit, the session cost cap and the OpenAI project limit are the controls.
+const BOTID_ENFORCED = false;
+
 const humanVisitor: AuthFn<Request> = async (request) => {
-  if (request.method === "POST" && process.env.BOTID_DISABLED !== "true") {
+  if (BOTID_ENFORCED && request.method === "POST" && process.env.BOTID_DISABLED !== "true") {
     const { checkBotId } = await import("botid/server");
     const verdict = await checkBotId({ advancedOptions: { headers: Object.fromEntries(request.headers) } });
     if (verdict.isBot && !verdict.isVerifiedBot) return null;
