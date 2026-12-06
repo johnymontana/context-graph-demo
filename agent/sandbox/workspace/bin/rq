@@ -36,8 +36,9 @@ if ! up; then
   flock 9
   if ! up; then
     case "$PORT" in
-      7401) mode=(--preview hybrid-search) ;;
-      7402) mode=(--read-only=live --preview hybrid-search) ;;
+      # hybrid-search: SEARCH ... COMBINE (precedents); ontology: db.ontology.get() (get_schema)
+      7401) mode=(--preview hybrid-search,ontology) ;;
+      7402) mode=(--read-only=live --preview hybrid-search,ontology) ;;
       *) echo "rq: unknown port $PORT" >&2; exit 2 ;;
     esac
     setsid nohup relate serve --http "$PORT" --auth "relate:$PW" "${mode[@]}" \

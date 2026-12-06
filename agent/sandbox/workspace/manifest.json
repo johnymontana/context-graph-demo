@@ -1,5 +1,5 @@
 {
-  "built_at": "2026-12-06T19:20:49.547114+00:00",
+  "built_at": "2026-12-06T21:18:00.554848+00:00",
   "relate_version": "v1.5.0",
   "neo4j_version": "2026.10.2",
   "gds_version": "2026.10.2",
@@ -76,6 +76,10 @@
     "SupportTicket": 100,
     "Transaction": 2014
   },
+  "ontology": {
+    "spec": "https://neo4j.com/docs/ontology-graph-spec/1.1.0/schema.json",
+    "version": "cc34f19d1ac6"
+  },
   "relationship_counts": {
     "ABOUT": 880,
     "APPLIED_POLICY": 326,
@@ -132,6 +136,6 @@
       "state": "ONLINE"
     }
   ],
-  "content_sha256": "cc34f19d1ac6ac1024e1d19fafdac76d453b2749963e91caf817983e54525fca",
-  "store_sha256": "141101093f773ada2b7af57741aa3ce3b0d80b921f256ee8c44430c9cc35a165"
+  "content_sha256": "93a2bbee11f86e12b36e74bdac231818aeb27f2501ebd55e061c1751776916d2",
+  "store_sha256": "f3bc8cec1e56db8c312b8ec4ba6bf49f2a65b91d6f2e05b94751d19fef830164"
 }

@@ -30,7 +30,7 @@ These see the live graph, including this session's records, unlike the precomput
 
 ## Custom queries
 
-For questions the tools don't cover, call `get_schema`, then `execute_cypher` with labels, relationship types and properties from the schema. Use `$parameters` and `LIMIT`. If the result is `needs_repair`, fix the query once using the remedies. Custom Cypher is read-only.
+For questions the tools don't cover, call `get_schema`, then `execute_cypher` with labels, relationship types and properties from the schema. `get_schema` returns the graph's ontology as a Neo4j Ontology Graph Spec document: `nodes` (keyed by label) with a `description`, `aliases` (the words people use, such as "customer" for Person), and typed `properties` whose descriptions give units and ranges, allowed values in `one_of` (exact, case-sensitive) and id formats in `pattern`; indexes are under `extensions.indexes` (use those names in `SEARCH ... VECTOR INDEX` / `FULLTEXT INDEX`); `relationships` give each `type` with its `from` and `to` node, direction and properties. `execute_cypher` checks the query against the same ontology: an unknown name comes back with the ontology's suggestion, and a value outside `one_of` comes back with the allowed values. Use `$parameters` and `LIMIT`. If the result is `needs_repair`, fix the query once using the remedies. Custom Cypher is read-only.
 
 ## Style and safety
 

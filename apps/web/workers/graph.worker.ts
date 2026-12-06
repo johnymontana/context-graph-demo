@@ -177,23 +177,45 @@ const ops: Record<string, (args: any) => unknown> = {
     return run(statement, { id, k: k + 1 });
   },
 
+  /** The schema drawer: drawn from the graph's ontology (Neo4j Ontology Graph Spec), read back from Relate. */
   schema: async () => {
-    const [ontology, manifest]: any[] = await Promise.all([
-      fetch("/graph/ontology.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
-      fetch("/graph/manifest.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
-    ]);
-    const patterns = query(`MATCH (a)-[r]->(b) WITH labels(a)[0] AS from_label, type(r) AS rel_type, labels(b)[0] AS to_label
-      RETURN from_label, rel_type, to_label, count(*) AS count ORDER BY count DESC`);
+    const manifest: any = await fetch("/graph/manifest.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+    let ontology: any = {};
+    let ontologySource = "CALL db.ontology.get('json')";
+    try {
+      const text = query("CALL db.ontology.get('json') YIELD ontology RETURN ontology")[0]?.ontology;
+      if (typeof text === "string") ontology = JSON.parse(text);
+    } catch {
+      /* not stored (old cache): fall back to the file */
+    }
+    if (!ontology.nodes) {
+      ontology = await fetch("/graph/ontology.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+      ontologySource = "/graph/ontology.json";
+    }
+    const nodes = Object.entries<any>(ontology.nodes ?? {});
+    const labelOf = (id: string) => {
+      const n = ontology.nodes?.[id];
+      return n?.labels?.identifier ?? n?.label ?? id;
+    };
+    const rels = Object.values<any>(ontology.relationships ?? {});
+    const count = (x: any) => Number(x?.extensions?.custom?.count ?? 0);
     return {
-      node_labels: Object.keys(ontology.labels ?? manifest.label_counts ?? {}),
-      node_counts: manifest.label_counts ?? {},
-      relationship_types: Object.keys(ontology.relationships ?? manifest.relationship_counts ?? {}),
+      node_labels: nodes.map(([id]) => labelOf(id)),
+      node_counts: Object.fromEntries(nodes.map(([id, n]) => [labelOf(id), count(n)])),
+      relationship_types: [...new Set(rels.map((r) => r.type as string))],
       relationship_counts: manifest.relationship_counts ?? {},
-      relationship_patterns: patterns,
-      property_keys: [...new Set(Object.values<any>(ontology.labels ?? {}).flatMap((l) => Object.keys(l.properties ?? {})))].sort(),
-      indexes: (manifest.indexes ?? []).map((i: any) => ({ name: i.name, type: i.type, labels_or_types: [], properties: [], state: i.state })),
-      constraints: [],
+      relationship_patterns: rels.map((r) => ({
+        from_label: labelOf(r.from.node), rel_type: r.type, to_label: labelOf(r.to.node), count: count(r),
+      })),
+      property_keys: [...new Set(nodes.flatMap(([, n]) => Object.keys(n.properties ?? {})))].sort(),
+      indexes: nodes.flatMap(([id, n]) => Object.values<any>(n.extensions?.indexes ?? {}).map((i) => ({
+        name: i.name, type: i.type, labels_or_types: i.labels ?? [labelOf(id)], properties: i.properties ?? [], state: "ONLINE",
+      }))),
+      constraints: nodes.flatMap(([id, n]) => Object.entries<any>(n.constraints ?? {}).map(([cid, c]) => ({
+        name: c.name ?? cid, type: c.type, labels_or_types: [labelOf(id)], properties: c.properties ?? [],
+      }))),
       ontology,
+      ontology_source: ontologySource,
       manifest,
     };
   },

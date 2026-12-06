@@ -83,7 +83,10 @@ export interface GraphSchema {
     properties: string[];
     state: string;
   }>;
+  /** The graph's ontology, a Neo4j Ontology Graph Spec document. */
   ontology?: Record<string, any>;
+  /** Where the ontology came from: Relate's db.ontology.get() in the browser, or the file. */
+  ontology_source?: string;
   manifest?: Record<string, any>;
   constraints: Array<{
     name: string;

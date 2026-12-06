@@ -1,399 +1,1708 @@
 {
- "name": "context-graph",
+ "schema": "https://neo4j.com/docs/ontology-graph-spec/1.1.0/schema.json",
+ "version": "cc34f19d1ac6",
+ "id": "context-graph",
+ "name": "Context Graph",
  "description": "Financial-services decision graph: customers, accounts, transactions, and the decisions made about them with full reasoning, plus GDS analytics (FastRP, KNN, Leiden, PageRank, Node Similarity).",
- "notes": [
-  "Vector similarity scores are in [0,1] (1 = identical, 0.5 = orthogonal).",
-  "Never return *_embedding properties; they are large and meaningless to read.",
-  "Datetimes are ISO-8601 instants; compare with datetime('...')."
- ],
- "labels": {
+ "nodes": {
   "Account": {
+   "label": "Account",
    "description": "A bank or trading account. community_id = Leiden community over shared transactions; flagged_transaction_influence = personalised PageRank from flagged transactions (0-1).",
-   "count": 350,
    "properties": {
-    "account_number": "STRING NOT NULL",
-    "account_type": "STRING NOT NULL",
-    "balance": "FLOAT NOT NULL",
-    "community_id": "INTEGER NOT NULL",
-    "created_at": "ZONED DATETIME NOT NULL",
-    "currency": "STRING NOT NULL",
-    "flagged_transaction_influence": "FLOAT NOT NULL",
-    "id": "STRING NOT NULL",
-    "opened_date": "DATE NOT NULL",
-    "risk_tier": "STRING NOT NULL",
-    "source_system": "STRING NOT NULL",
-    "status": "STRING NOT NULL"
+    "account_number": {
+     "type": "STRING",
+     "description": "Human-facing account number, ACC followed by 8 digits.",
+     "pattern": "^ACC\\d{8}$"
+    },
+    "account_type": {
+     "type": "STRING",
+     "one_of": [
+      "checking",
+      "margin",
+      "savings",
+      "trading"
+     ]
+    },
+    "balance": {
+     "type": "FLOAT",
+     "description": "Current balance in USD."
+    },
+    "community_id": {
+     "type": "INTEGER",
+     "description": "Leiden community over shared transactions (see AccountCommunity)."
+    },
+    "created_at": {
+     "type": "ZONED DATETIME"
+    },
+    "currency": {
+     "type": "STRING",
+     "one_of": [
+      "USD"
+     ]
+    },
+    "flagged_transaction_influence": {
+     "type": "FLOAT",
+     "description": "Personalised PageRank from flagged transactions, 0-1."
+    },
+    "id": {
+     "type": "STRING"
+    },
+    "opened_date": {
+     "type": "DATE",
+     "description": "Date the account was opened."
+    },
+    "risk_tier": {
+     "type": "STRING",
+     "description": "Risk tier assigned to the account.",
+     "one_of": [
+      "critical",
+      "high",
+      "low",
+      "medium"
+     ]
+    },
+    "source_system": {
+     "type": "STRING",
+     "one_of": [
+      "Core Banking",
+      "Trading"
+     ]
+    },
+    "status": {
+     "type": "STRING",
+     "description": "Account status; 'frozen' accounts are blocked pending investigation.",
+     "one_of": [
+      "active",
+      "closed",
+      "frozen"
+     ]
+    }
+   },
+   "aliases": [
+    "bank account",
+    "trading account",
+    "wallet"
+   ],
+   "constraints": {
+    "account_id_unique": {
+     "type": "UNIQUE",
+     "properties": [
+      "id"
+     ],
+     "name": "account_id_unique"
+    }
+   },
+   "extensions": {
+    "indexes": {
+     "account_number_idx": {
+      "type": "RANGE",
+      "labels": [
+       "Account"
+      ],
+      "properties": [
+       "account_number"
+      ],
+      "name": "account_number_idx"
+     }
+    },
+    "custom": {
+     "count": 350
+    }
    }
   },
   "AccountCommunity": {
+   "label": "AccountCommunity",
    "description": "Leiden community of accounts that share transactions, with flag-rate statistics.",
-   "count": 10,
    "properties": {
-    "account_count": "INTEGER NOT NULL",
-    "account_types": "LIST<STRING NOT NULL> NOT NULL",
-    "avg_account_balance": "FLOAT NOT NULL",
-    "flagged_transactions": "INTEGER NOT NULL",
-    "id": "INTEGER NOT NULL",
-    "median_account_balance": "FLOAT NOT NULL",
-    "percent_flagged_transactions": "FLOAT NOT NULL",
-    "total_transactions": "INTEGER NOT NULL"
+    "account_count": {
+     "type": "INTEGER"
+    },
+    "account_types": {
+     "type": "LIST<STRING>"
+    },
+    "avg_account_balance": {
+     "type": "FLOAT",
+     "description": "Mean account balance in USD."
+    },
+    "flagged_transactions": {
+     "type": "INTEGER"
+    },
+    "id": {
+     "type": "INTEGER"
+    },
+    "median_account_balance": {
+     "type": "FLOAT",
+     "description": "Median account balance in USD."
+    },
+    "percent_flagged_transactions": {
+     "type": "FLOAT",
+     "description": "Share of the community's transactions that are flagged, 0-1."
+    },
+    "total_transactions": {
+     "type": "INTEGER"
+    }
+   },
+   "aliases": [
+    "account cluster",
+    "account ring"
+   ],
+   "extensions": {
+    "custom": {
+     "count": 10
+    }
+   }
+  },
+  "AgentSession": {
+   "label": "AgentSession",
+   "description": "An AI agent conversation that produced decisions in this sandbox.",
+   "properties": {
+    "channel": {
+     "type": "STRING"
+    },
+    "id": {
+     "type": "STRING"
+    },
+    "started_at": {
+     "type": "ZONED DATETIME",
+     "description": "When the conversation started."
+    }
+   },
+   "aliases": [
+    "conversation",
+    "chat session"
+   ],
+   "constraints": {
+    "agent_session_id_unique": {
+     "type": "UNIQUE",
+     "properties": [
+      "id"
+     ],
+     "name": "agent_session_id_unique"
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 0,
+     "written_by": "agent (record_decision)"
+    }
    }
   },
   "Alert": {
+   "label": "Alert",
    "description": "A fraud or compliance alert.",
-   "count": 83,
    "properties": {
-    "alert_number": "STRING NOT NULL",
-    "alert_type": "STRING NOT NULL",
-    "created_at": "ZONED DATETIME NOT NULL",
-    "description": "STRING NOT NULL",
-    "id": "STRING NOT NULL",
-    "resolved_at": "STRING NOT NULL | ZONED DATETIME NOT NULL",
-    "risk_score": "FLOAT NOT NULL",
-    "severity": "STRING NOT NULL",
-    "source_system": "STRING NOT NULL",
-    "status": "STRING NOT NULL",
-    "triggered_at": "ZONED DATETIME NOT NULL"
+    "alert_number": {
+     "type": "STRING",
+     "description": "Human-facing alert id, ALT followed by 6 digits.",
+     "pattern": "^ALT\\d{6}$"
+    },
+    "alert_type": {
+     "type": "STRING",
+     "one_of": [
+      "amount_threshold",
+      "behavioral_anomaly",
+      "device_change",
+      "fraud_detection",
+      "geographic_anomaly",
+      "pattern_match",
+      "sanctions_hit",
+      "velocity_check"
+     ]
+    },
+    "created_at": {
+     "type": "ZONED DATETIME"
+    },
+    "description": {
+     "type": "STRING"
+    },
+    "id": {
+     "type": "STRING"
+    },
+    "resolved_at": {
+     "type": "ANY",
+     "description": "When the alert was resolved; an ISO-8601 string on some alerts and a datetime on others, so compare with datetime(toString(a.resolved_at))."
+    },
+    "risk_score": {
+     "type": "FLOAT",
+     "description": "Alert risk score, 0-1."
+    },
+    "severity": {
+     "type": "STRING",
+     "description": "Alert severity.",
+     "one_of": [
+      "critical",
+      "high",
+      "low",
+      "medium"
+     ]
+    },
+    "source_system": {
+     "type": "STRING",
+     "one_of": [
+      "AML",
+      "Compliance",
+      "Fraud Detection",
+      "Risk Engine"
+     ]
+    },
+    "status": {
+     "type": "STRING",
+     "description": "Alert status.",
+     "one_of": [
+      "escalated",
+      "false_positive",
+      "investigating",
+      "open",
+      "resolved"
+     ]
+    },
+    "triggered_at": {
+     "type": "ZONED DATETIME",
+     "description": "When the alert fired."
+    }
+   },
+   "aliases": [
+    "fraud alert",
+    "compliance alert",
+    "flag",
+    "warning"
+   ],
+   "constraints": {
+    "alert_id_unique": {
+     "type": "UNIQUE",
+     "properties": [
+      "id"
+     ],
+     "name": "alert_id_unique"
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 83
+    }
    }
   },
   "Decision": {
+   "label": "Decision",
    "description": "A recorded decision with its reasoning (decision trace). fast_rp_embedding = GDS FastRP structural embedding (128-d); reasoning_embedding = OpenAI text embedding (1536-d); community_id = Leiden community; pagerank = influence in the decision graph. approximate=true marks agent-made values not yet recomputed by GDS.",
-   "count": 603,
    "properties": {
-    "category": "STRING NOT NULL",
-    "community_id": "INTEGER NOT NULL",
-    "confidence_score": "FLOAT NOT NULL",
-    "created_at": "ZONED DATETIME NOT NULL",
-    "decision_timestamp": "ZONED DATETIME NOT NULL",
-    "decision_type": "STRING NOT NULL",
-    "fast_rp_embedding": "LIST<FLOAT NOT NULL> NOT NULL",
-    "id": "STRING NOT NULL",
-    "pagerank": "FLOAT NOT NULL",
-    "reasoning": "STRING NOT NULL",
-    "reasoning_embedding": "LIST<FLOAT NOT NULL> NOT NULL",
-    "reasoning_summary": "STRING NOT NULL",
-    "risk_factors": "LIST<NOTHING> NOT NULL | LIST<STRING NOT NULL> NOT NULL",
-    "source_system": "STRING NOT NULL",
-    "status": "STRING NOT NULL"
+    "approximate": {
+     "type": "BOOLEAN",
+     "description": "true when the agent computed fast_rp_embedding/community_id inductively; the next GDS run recomputes them."
+    },
+    "category": {
+     "type": "STRING",
+     "description": "Business area of the decision.",
+     "one_of": [
+      "account_management",
+      "compliance",
+      "credit",
+      "fraud",
+      "support",
+      "trading"
+     ]
+    },
+    "community_id": {
+     "type": "INTEGER",
+     "description": "Leiden community over the decision graph (see DecisionCommunity)."
+    },
+    "confidence_score": {
+     "type": "FLOAT",
+     "description": "Decision maker's confidence, 0-1."
+    },
+    "created_at": {
+     "type": "ZONED DATETIME"
+    },
+    "decision_timestamp": {
+     "type": "ZONED DATETIME",
+     "description": "When the decision was made."
+    },
+    "decision_type": {
+     "type": "STRING",
+     "description": "What the decision did.",
+     "one_of": [
+      "approval",
+      "escalation",
+      "exception",
+      "override",
+      "rejection",
+      "review"
+     ]
+    },
+    "fast_rp_embedding": {
+     "type": "LIST<FLOAT>",
+     "description": "GDS FastRP structural embedding over the decision graph.",
+     "dimension": 128
+    },
+    "id": {
+     "type": "STRING"
+    },
+    "pagerank": {
+     "type": "FLOAT",
+     "description": "PageRank influence in the decision graph, scaled to 0-1."
+    },
+    "reasoning": {
+     "type": "STRING",
+     "description": "Full reasoning (the decision trace narrative)."
+    },
+    "reasoning_embedding": {
+     "type": "LIST<FLOAT>",
+     "description": "OpenAI text embedding of the reasoning.",
+     "dimension": 1536
+    },
+    "reasoning_summary": {
+     "type": "STRING",
+     "description": "One-sentence summary of the reasoning."
+    },
+    "risk_factors": {
+     "type": "LIST<STRING>",
+     "description": "Risk factors considered (for example high_amount, velocity_trigger)."
+    },
+    "session_id": {
+     "type": "STRING",
+     "description": "AgentSession that recorded the decision (agent decisions only)."
+    },
+    "source": {
+     "type": "STRING",
+     "description": "'agent' for decisions recorded by the agent in this sandbox."
+    },
+    "source_system": {
+     "type": "STRING",
+     "one_of": [
+      "CRM",
+      "Compliance",
+      "Risk",
+      "Trading"
+     ]
+    },
+    "status": {
+     "type": "STRING",
+     "description": "Outcome status of the decision.",
+     "one_of": [
+      "approved",
+      "completed",
+      "escalated",
+      "rejected"
+     ]
+    }
+   },
+   "aliases": [
+    "decision trace",
+    "ruling",
+    "outcome",
+    "case decision"
+   ],
+   "constraints": {
+    "decision_id_unique": {
+     "type": "UNIQUE",
+     "properties": [
+      "id"
+     ],
+     "name": "decision_id_unique"
+    }
+   },
+   "extensions": {
+    "indexes": {
+     "decision_fastrp_idx": {
+      "type": "VECTOR",
+      "labels": [
+       "Decision"
+      ],
+      "properties": [
+       "fast_rp_embedding"
+      ],
+      "name": "decision_fastrp_idx",
+      "options": {
+       "type": "VECTOR",
+       "vector.dimensions": 128,
+       "vector.similarity_function": "COSINE"
+      }
+     },
+     "decision_reasoning_idx": {
+      "type": "VECTOR",
+      "labels": [
+       "Decision"
+      ],
+      "properties": [
+       "reasoning_embedding"
+      ],
+      "name": "decision_reasoning_idx",
+      "options": {
+       "type": "VECTOR",
+       "vector.dimensions": 1536,
+       "vector.similarity_function": "COSINE"
+      }
+     },
+     "decision_text_ft": {
+      "type": "FULLTEXT",
+      "labels": [
+       "Decision"
+      ],
+      "properties": [
+       "reasoning",
+       "reasoning_summary"
+      ],
+      "name": "decision_text_ft"
+     },
+     "decision_timestamp_idx": {
+      "type": "RANGE",
+      "labels": [
+       "Decision"
+      ],
+      "properties": [
+       "decision_timestamp"
+      ],
+      "name": "decision_timestamp_idx"
+     },
+     "decision_type_idx": {
+      "type": "RANGE",
+      "labels": [
+       "Decision"
+      ],
+      "properties": [
+       "decision_type",
+       "category"
+      ],
+      "name": "decision_type_idx"
+     }
+    },
+    "custom": {
+     "count": 603
+    }
    }
   },
   "DecisionCommunity": {
+   "label": "DecisionCommunity",
    "description": "Leiden community of decisions that share factors, with category mix and rejection rate.",
-   "count": 101,
    "properties": {
-    "categories": "LIST<STRING NOT NULL> NOT NULL",
-    "decision_count": "INTEGER NOT NULL",
-    "decision_types": "LIST<STRING NOT NULL> NOT NULL",
-    "id": "INTEGER NOT NULL",
-    "rejection_rate": "FLOAT NOT NULL"
+    "categories": {
+     "type": "LIST<STRING>"
+    },
+    "decision_count": {
+     "type": "INTEGER",
+     "description": "Decisions in the community."
+    },
+    "decision_types": {
+     "type": "LIST<STRING>"
+    },
+    "id": {
+     "type": "INTEGER"
+    },
+    "rejection_rate": {
+     "type": "FLOAT",
+     "description": "Share of the community's decisions that are rejections, 0-1."
+    }
+   },
+   "aliases": [
+    "decision cluster"
+   ],
+   "extensions": {
+    "custom": {
+     "count": 101
+    }
    }
   },
   "Employee": {
+   "label": "Employee",
    "description": "Bank staff who make, approve or escalate decisions.",
-   "count": 30,
    "properties": {
-    "authorization_level": "INTEGER NOT NULL",
-    "created_at": "ZONED DATETIME NOT NULL",
-    "department": "STRING NOT NULL",
-    "employee_id": "STRING NOT NULL",
-    "id": "STRING NOT NULL",
-    "name": "STRING NOT NULL",
-    "role": "STRING NOT NULL"
+    "authorization_level": {
+     "type": "INTEGER",
+     "description": "Approval authority, 1 (lowest) to 5 (highest)."
+    },
+    "created_at": {
+     "type": "ZONED DATETIME"
+    },
+    "department": {
+     "type": "STRING",
+     "description": "Department.",
+     "one_of": [
+      "Compliance",
+      "Credit",
+      "Operations",
+      "Risk",
+      "Support",
+      "Trading"
+     ]
+    },
+    "employee_id": {
+     "type": "STRING",
+     "description": "Staff id, EMP followed by 5 digits.",
+     "pattern": "^EMP\\d{5}$"
+    },
+    "id": {
+     "type": "STRING"
+    },
+    "name": {
+     "type": "STRING"
+    },
+    "role": {
+     "type": "STRING",
+     "description": "Job title.",
+     "one_of": [
+      "Analyst",
+      "Director",
+      "Manager",
+      "SVP",
+      "Senior Analyst",
+      "VP"
+     ]
+    }
+   },
+   "aliases": [
+    "staff",
+    "banker",
+    "analyst",
+    "officer",
+    "reviewer"
+   ],
+   "constraints": {
+    "employee_id_unique": {
+     "type": "UNIQUE",
+     "properties": [
+      "id"
+     ],
+     "name": "employee_id_unique"
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 30
+    }
    }
   },
   "GraphBuild": {
+   "label": "GraphBuild",
    "description": "Provenance of the GDS run that produced the analytics (versions, settings, results).",
-   "count": 1,
    "properties": {
-    "gds_run_at": "ZONED DATETIME NOT NULL",
-    "gds_version": "STRING NOT NULL",
-    "id": "STRING NOT NULL",
-    "neo4j_version": "STRING NOT NULL",
-    "results_json": "STRING NOT NULL",
-    "settings_json": "STRING NOT NULL"
+    "gds_run_at": {
+     "type": "ZONED DATETIME"
+    },
+    "gds_version": {
+     "type": "STRING"
+    },
+    "id": {
+     "type": "STRING"
+    },
+    "neo4j_version": {
+     "type": "STRING"
+    },
+    "results_json": {
+     "type": "STRING",
+     "description": "JSON string with the GDS run's results."
+    },
+    "settings_json": {
+     "type": "STRING",
+     "description": "JSON string with the GDS settings used (see explain_graph_analytics)."
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 1
+    }
    }
   },
   "Organization": {
+   "label": "Organization",
    "description": "A company: employer of persons, owner of business accounts.",
-   "count": 50,
    "properties": {
-    "country": "STRING NOT NULL",
-    "created_at": "ZONED DATETIME NOT NULL",
-    "id": "STRING NOT NULL",
-    "industry": "STRING NOT NULL",
-    "name": "STRING NOT NULL",
-    "normalized_name": "STRING NOT NULL",
-    "risk_rating": "STRING NOT NULL",
-    "sanctions_status": "STRING NOT NULL",
-    "source_systems": "LIST<STRING NOT NULL> NOT NULL",
-    "type": "STRING NOT NULL"
+    "country": {
+     "type": "STRING",
+     "description": "Country of registration."
+    },
+    "created_at": {
+     "type": "ZONED DATETIME"
+    },
+    "id": {
+     "type": "STRING"
+    },
+    "industry": {
+     "type": "STRING",
+     "one_of": [
+      "Energy",
+      "Finance",
+      "Healthcare",
+      "Manufacturing",
+      "Retail",
+      "Technology"
+     ]
+    },
+    "name": {
+     "type": "STRING",
+     "description": "Company name."
+    },
+    "normalized_name": {
+     "type": "STRING"
+    },
+    "risk_rating": {
+     "type": "STRING",
+     "description": "Credit/risk rating, A (best) to D (worst).",
+     "one_of": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    },
+    "sanctions_status": {
+     "type": "STRING",
+     "description": "'watchlist' organizations need sanctions screening.",
+     "one_of": [
+      "clear",
+      "watchlist"
+     ]
+    },
+    "source_systems": {
+     "type": "LIST<STRING>"
+    },
+    "type": {
+     "type": "STRING",
+     "one_of": [
+      "bank",
+      "broker",
+      "corporation",
+      "employer",
+      "vendor"
+     ]
+    }
+   },
+   "aliases": [
+    "company",
+    "business",
+    "corporation",
+    "counterparty",
+    "merchant",
+    "employer"
+   ],
+   "constraints": {
+    "organization_id_unique": {
+     "type": "UNIQUE",
+     "properties": [
+      "id"
+     ],
+     "name": "organization_id_unique"
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 50
+    }
    }
   },
   "Person": {
+   "label": "Person",
    "description": "A customer (individual). Owns accounts; subject of decisions.",
-   "count": 200,
    "properties": {
-    "created_at": "ZONED DATETIME NOT NULL",
-    "date_of_birth": "DATE NOT NULL",
-    "email": "STRING NOT NULL",
-    "id": "STRING NOT NULL",
-    "name": "STRING NOT NULL",
-    "normalized_name": "STRING NOT NULL",
-    "phone": "STRING NOT NULL",
-    "risk_score": "FLOAT NOT NULL | INTEGER NOT NULL",
-    "source_systems": "LIST<STRING NOT NULL> NOT NULL"
+    "created_at": {
+     "type": "ZONED DATETIME"
+    },
+    "date_of_birth": {
+     "type": "DATE",
+     "description": "Date of birth."
+    },
+    "email": {
+     "type": "STRING"
+    },
+    "id": {
+     "type": "STRING"
+    },
+    "name": {
+     "type": "STRING",
+     "description": "Full name."
+    },
+    "normalized_name": {
+     "type": "STRING",
+     "description": "Lower-cased name, for case-insensitive lookup."
+    },
+    "phone": {
+     "type": "STRING"
+    },
+    "risk_score": {
+     "type": "FLOAT",
+     "description": "Customer risk score, 0-1 (higher is riskier)."
+    },
+    "source_systems": {
+     "type": "LIST<STRING>",
+     "description": "Systems the customer record comes from (CRM, Support, ...)."
+    }
+   },
+   "aliases": [
+    "customer",
+    "client",
+    "individual",
+    "account holder"
+   ],
+   "constraints": {
+    "person_id_unique": {
+     "type": "UNIQUE",
+     "properties": [
+      "id"
+     ],
+     "name": "person_id_unique"
+    }
+   },
+   "extensions": {
+    "indexes": {
+     "person_email_idx": {
+      "type": "RANGE",
+      "labels": [
+       "Person"
+      ],
+      "properties": [
+       "email"
+      ],
+      "name": "person_email_idx"
+     },
+     "person_name_ft": {
+      "type": "FULLTEXT",
+      "labels": [
+       "Person"
+      ],
+      "properties": [
+       "name"
+      ],
+      "name": "person_name_ft"
+     },
+     "person_name_idx": {
+      "type": "RANGE",
+      "labels": [
+       "Person"
+      ],
+      "properties": [
+       "normalized_name"
+      ],
+      "name": "person_name_idx"
+     }
+    },
+    "custom": {
+     "count": 200
+    }
    }
   },
   "Policy": {
+   "label": "Policy",
    "description": "A business rule decisions apply (APPLIES_POLICY), with thresholds.",
-   "count": 15,
    "properties": {
-    "category": "STRING NOT NULL",
-    "created_at": "ZONED DATETIME NOT NULL",
-    "description": "STRING NOT NULL",
-    "description_embedding": "LIST<FLOAT NOT NULL> NOT NULL",
-    "effective_date": "DATE NOT NULL",
-    "id": "STRING NOT NULL",
-    "name": "STRING NOT NULL",
-    "threshold_rules": "STRING NOT NULL",
-    "version": "STRING NOT NULL"
+    "category": {
+     "type": "STRING"
+    },
+    "created_at": {
+     "type": "ZONED DATETIME"
+    },
+    "description": {
+     "type": "STRING",
+     "description": "What the policy requires."
+    },
+    "description_embedding": {
+     "type": "LIST<FLOAT>",
+     "description": "OpenAI text embedding of the policy description.",
+     "dimension": 1536
+    },
+    "effective_date": {
+     "type": "DATE"
+    },
+    "id": {
+     "type": "STRING"
+    },
+    "name": {
+     "type": "STRING",
+     "description": "Policy name."
+    },
+    "threshold_rules": {
+     "type": "STRING",
+     "description": "JSON string with the policy's thresholds, for example {\"threshold\": 10000} (USD)."
+    },
+    "version": {
+     "type": "STRING"
+    }
+   },
+   "aliases": [
+    "rule",
+    "business rule",
+    "regulation"
+   ],
+   "constraints": {
+    "policy_id_unique": {
+     "type": "UNIQUE",
+     "properties": [
+      "id"
+     ],
+     "name": "policy_id_unique"
+    }
+   },
+   "extensions": {
+    "indexes": {
+     "policy_description_idx": {
+      "type": "VECTOR",
+      "labels": [
+       "Policy"
+      ],
+      "properties": [
+       "description_embedding"
+      ],
+      "name": "policy_description_idx",
+      "options": {
+       "type": "VECTOR",
+       "vector.dimensions": 1536,
+       "vector.similarity_function": "COSINE"
+      }
+     },
+     "policy_text_ft": {
+      "type": "FULLTEXT",
+      "labels": [
+       "Policy"
+      ],
+      "properties": [
+       "name",
+       "description"
+      ],
+      "name": "policy_text_ft"
+     }
+    },
+    "custom": {
+     "count": 15
+    }
    }
   },
   "SupportTicket": {
+   "label": "SupportTicket",
    "description": "A customer support ticket.",
-   "count": 100,
    "properties": {
-    "channel": "STRING NOT NULL",
-    "created_at": "ZONED DATETIME NOT NULL",
-    "description": "STRING NOT NULL",
-    "id": "STRING NOT NULL",
-    "priority": "STRING NOT NULL",
-    "resolved_at": "STRING NOT NULL",
-    "satisfaction_score": "INTEGER NOT NULL",
-    "source_system": "STRING NOT NULL",
-    "status": "STRING NOT NULL",
-    "subject": "STRING NOT NULL",
-    "submitted_at": "ZONED DATETIME NOT NULL",
-    "ticket_number": "STRING NOT NULL",
-    "ticket_type": "STRING NOT NULL"
+    "channel": {
+     "type": "STRING",
+     "one_of": [
+      "branch",
+      "chat",
+      "email",
+      "mobile_app",
+      "phone"
+     ]
+    },
+    "created_at": {
+     "type": "ZONED DATETIME"
+    },
+    "description": {
+     "type": "STRING"
+    },
+    "id": {
+     "type": "STRING"
+    },
+    "priority": {
+     "type": "STRING",
+     "one_of": [
+      "high",
+      "low",
+      "medium",
+      "urgent"
+     ]
+    },
+    "resolved_at": {
+     "type": "STRING",
+     "description": "When the ticket was resolved, as an ISO-8601 string."
+    },
+    "satisfaction_score": {
+     "type": "INTEGER",
+     "description": "Customer satisfaction, 1 (worst) to 5 (best); only on closed tickets."
+    },
+    "source_system": {
+     "type": "STRING",
+     "one_of": [
+      "Support"
+     ]
+    },
+    "status": {
+     "type": "STRING",
+     "one_of": [
+      "closed",
+      "in_progress",
+      "open",
+      "pending_customer",
+      "resolved"
+     ]
+    },
+    "subject": {
+     "type": "STRING"
+    },
+    "submitted_at": {
+     "type": "ZONED DATETIME",
+     "description": "When the customer opened the ticket."
+    },
+    "ticket_number": {
+     "type": "STRING",
+     "description": "Human-facing ticket id, TKT followed by 6 digits.",
+     "pattern": "^TKT\\d{6}$"
+    },
+    "ticket_type": {
+     "type": "STRING",
+     "one_of": [
+      "account_inquiry",
+      "complaint",
+      "fraud_report",
+      "general_inquiry",
+      "limit_increase",
+      "password_reset",
+      "statement_request",
+      "transaction_dispute"
+     ]
+    }
+   },
+   "aliases": [
+    "ticket",
+    "case",
+    "support case",
+    "complaint"
+   ],
+   "constraints": {
+    "support_ticket_id_unique": {
+     "type": "UNIQUE",
+     "properties": [
+      "id"
+     ],
+     "name": "support_ticket_id_unique"
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 100
+    }
+   }
+  },
+  "ToolCall": {
+   "label": "ToolCall",
+   "description": "A retrieval the agent made while forming a recorded decision.",
+   "properties": {
+    "at": {
+     "type": "ZONED DATETIME"
+    },
+    "id": {
+     "type": "STRING"
+    },
+    "input_hash": {
+     "type": "STRING",
+     "description": "Hash of the tool input, to match repeated calls."
+    },
+    "name": {
+     "type": "STRING",
+     "description": "Tool the agent called."
+    },
+    "session_id": {
+     "type": "STRING"
+    }
+   },
+   "aliases": [
+    "retrieval",
+    "tool use"
+   ],
+   "constraints": {
+    "tool_call_id_unique": {
+     "type": "UNIQUE",
+     "properties": [
+      "id"
+     ],
+     "name": "tool_call_id_unique"
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 0,
+     "written_by": "agent (record_decision)"
+    }
    }
   },
   "Transaction": {
+   "label": "Transaction",
    "description": "A money movement between accounts (FROM_ACCOUNT / TO_ACCOUNT). status may be 'flagged'.",
-   "count": 2014,
    "properties": {
-    "amount": "FLOAT NOT NULL",
-    "channel": "STRING NOT NULL",
-    "created_at": "ZONED DATETIME NOT NULL",
-    "currency": "STRING NOT NULL",
-    "description": "STRING NOT NULL",
-    "id": "STRING NOT NULL",
-    "risk_score": "FLOAT NOT NULL",
-    "source_system": "STRING NOT NULL",
-    "status": "STRING NOT NULL",
-    "timestamp": "ZONED DATETIME NOT NULL",
-    "transaction_id": "STRING NOT NULL",
-    "type": "STRING NOT NULL"
+    "amount": {
+     "type": "FLOAT",
+     "description": "Amount in USD."
+    },
+    "channel": {
+     "type": "STRING",
+     "description": "Channel the transaction came through.",
+     "one_of": [
+      "atm",
+      "branch",
+      "mobile",
+      "online",
+      "wire"
+     ]
+    },
+    "created_at": {
+     "type": "ZONED DATETIME"
+    },
+    "currency": {
+     "type": "STRING",
+     "one_of": [
+      "USD"
+     ]
+    },
+    "description": {
+     "type": "STRING"
+    },
+    "id": {
+     "type": "STRING"
+    },
+    "risk_score": {
+     "type": "FLOAT",
+     "description": "Monitoring risk score, 0-1 (0.1 completed, 0.3 pending or reversed, 0.7 flagged)."
+    },
+    "source_system": {
+     "type": "STRING",
+     "one_of": [
+      "Core Banking"
+     ]
+    },
+    "status": {
+     "type": "STRING",
+     "description": "'flagged' transactions were marked suspicious by monitoring.",
+     "one_of": [
+      "completed",
+      "flagged",
+      "pending",
+      "reversed"
+     ]
+    },
+    "timestamp": {
+     "type": "ZONED DATETIME",
+     "description": "When the transaction happened."
+    },
+    "transaction_id": {
+     "type": "STRING",
+     "description": "Human-facing transaction id, TXN followed by 10 digits.",
+     "pattern": "^TXN\\d{10}$"
+    },
+    "type": {
+     "type": "STRING",
+     "description": "Kind of money movement.",
+     "one_of": [
+      "deposit",
+      "trade",
+      "transfer",
+      "withdrawal"
+     ]
+    }
+   },
+   "aliases": [
+    "payment",
+    "transfer",
+    "wire",
+    "money movement"
+   ],
+   "constraints": {
+    "transaction_id_unique": {
+     "type": "UNIQUE",
+     "properties": [
+      "id"
+     ],
+     "name": "transaction_id_unique"
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 2014
+    }
    }
   }
  },
  "relationships": {
-  "ABOUT": {
-   "description": "Decision -> Person/Account/Transaction/Organization it concerns.",
-   "count": 880,
-   "patterns": [
-    "(:Decision)-[:ABOUT]->(:Account)",
-    "(:Decision)-[:ABOUT]->(:Organization)",
-    "(:Decision)-[:ABOUT]->(:Person)"
-   ],
-   "properties": {}
-  },
-  "APPLIED_POLICY": {
-   "description": "Decision -> Policy applied.",
-   "count": 326,
-   "patterns": [
-    "(:Decision)-[:APPLIED_POLICY]->(:Policy)"
-   ],
-   "properties": {}
-  },
-  "ASSIGNED_TO": {
-   "description": "",
-   "count": 126,
-   "patterns": [
-    "(:Alert)-[:ASSIGNED_TO]->(:Employee)",
-    "(:SupportTicket)-[:ASSIGNED_TO]->(:Employee)"
-   ],
-   "properties": {}
-  },
-  "BELONGS_TO_ACCOUNT_COMMUNITY": {
+  "account-belongs-to-account-community-account-community": {
+   "type": "BELONGS_TO_ACCOUNT_COMMUNITY",
+   "from": {
+    "node": "Account"
+   },
+   "to": {
+    "node": "AccountCommunity"
+   },
    "description": "Account -> AccountCommunity (Leiden).",
-   "count": 350,
-   "patterns": [
-    "(:Account)-[:BELONGS_TO_ACCOUNT_COMMUNITY]->(:AccountCommunity)"
-   ],
-   "properties": {}
+   "extensions": {
+    "custom": {
+     "count": 350
+    }
+   }
   },
-  "BELONGS_TO_DECISION_COMMUNITY": {
+  "account-shares-high-percentage-of-transactions-with-account": {
+   "type": "SHARES_HIGH_PERCENTAGE_OF_TRANSACTIONS_WITH",
+   "from": {
+    "node": "Account"
+   },
+   "to": {
+    "node": "Account"
+   },
+   "description": "Account -> Account: GDS Node Similarity over shared transaction counterparties.",
+   "properties": {
+    "weighted_jaccard_similarity": {
+     "type": "FLOAT",
+     "description": "GDS Node Similarity score, 0-1."
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 216
+    }
+   }
+  },
+  "agent-session-produced-decision": {
+   "type": "PRODUCED",
+   "from": {
+    "node": "AgentSession"
+   },
+   "to": {
+    "node": "Decision"
+   },
+   "description": "AgentSession -> Decision recorded in the session.",
+   "extensions": {
+    "custom": {
+     "count": 0,
+     "written_by": "agent (record_decision)"
+    }
+   }
+  },
+  "alert-assigned-to-employee": {
+   "type": "ASSIGNED_TO",
+   "from": {
+    "node": "Alert"
+   },
+   "to": {
+    "node": "Employee"
+   },
+   "description": "Alert or SupportTicket -> Employee handling it.",
+   "extensions": {
+    "custom": {
+     "count": 52
+    }
+   }
+  },
+  "alert-regarding-account": {
+   "type": "REGARDING",
+   "from": {
+    "node": "Alert"
+   },
+   "to": {
+    "node": "Account"
+   },
+   "description": "Alert or SupportTicket -> Account it concerns.",
+   "extensions": {
+    "custom": {
+     "count": 42
+    }
+   }
+  },
+  "alert-resolved-by-decision": {
+   "type": "RESOLVED_BY",
+   "from": {
+    "node": "Alert"
+   },
+   "to": {
+    "node": "Decision"
+   },
+   "description": "Alert or SupportTicket -> Decision that resolved it.",
+   "extensions": {
+    "custom": {
+     "count": 32
+    }
+   }
+  },
+  "alert-triggered-by-transaction": {
+   "type": "TRIGGERED_BY",
+   "from": {
+    "node": "Alert"
+   },
+   "to": {
+    "node": "Transaction"
+   },
+   "description": "Alert -> Transaction that triggered it.",
+   "extensions": {
+    "custom": {
+     "count": 57
+    }
+   }
+  },
+  "decision-about-account": {
+   "type": "ABOUT",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "Account"
+   },
+   "description": "Decision -> Person/Account/Transaction/Organization it concerns.",
+   "aliases": [
+    "CONCERNS",
+    "SUBJECT"
+   ],
+   "extensions": {
+    "custom": {
+     "count": 386
+    }
+   }
+  },
+  "decision-about-organization": {
+   "type": "ABOUT",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "Organization"
+   },
+   "description": "Decision -> Person/Account/Transaction/Organization it concerns.",
+   "aliases": [
+    "CONCERNS",
+    "SUBJECT"
+   ],
+   "extensions": {
+    "custom": {
+     "count": 60
+    }
+   }
+  },
+  "decision-about-person": {
+   "type": "ABOUT",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "Person"
+   },
+   "description": "Decision -> Person/Account/Transaction/Organization it concerns.",
+   "aliases": [
+    "CONCERNS",
+    "SUBJECT"
+   ],
+   "extensions": {
+    "custom": {
+     "count": 434
+    }
+   }
+  },
+  "decision-applied-policy-policy": {
+   "type": "APPLIED_POLICY",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "Policy"
+   },
+   "description": "Decision -> Policy applied.",
+   "aliases": [
+    "USES_POLICY",
+    "UNDER_POLICY"
+   ],
+   "extensions": {
+    "custom": {
+     "count": 326
+    }
+   }
+  },
+  "decision-belongs-to-decision-community-decision-community": {
+   "type": "BELONGS_TO_DECISION_COMMUNITY",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "DecisionCommunity"
+   },
    "description": "Decision -> DecisionCommunity (Leiden).",
-   "count": 603,
-   "patterns": [
-    "(:Decision)-[:BELONGS_TO_DECISION_COMMUNITY]->(:DecisionCommunity)"
-   ],
-   "properties": {}
-  },
-  "CAUSED": {
-   "description": "Decision -> Decision: one decision directly caused another.",
-   "count": 47,
-   "patterns": [
-    "(:Decision)-[:CAUSED]->(:Decision)"
-   ],
-   "properties": {
-    "causation_type": "STRING NOT NULL",
-    "confidence": "FLOAT NOT NULL"
+   "extensions": {
+    "custom": {
+     "count": 603
+    }
    }
   },
-  "COUNTERPARTY": {
-   "description": "",
-   "count": 400,
-   "patterns": [
-    "(:Transaction)-[:COUNTERPARTY]->(:Organization)"
-   ],
-   "properties": {}
-  },
-  "FROM_ACCOUNT": {
-   "description": "",
-   "count": 2014,
-   "patterns": [
-    "(:Transaction)-[:FROM_ACCOUNT]->(:Account)"
-   ],
-   "properties": {}
-  },
-  "HAS_SIMILAR_FACTORS": {
-   "description": "Decision -> Decision: GDS KNN over FastRP; fast_rp_cosine_similarity in [0,1].",
-   "count": 5124,
-   "patterns": [
-    "(:Decision)-[:HAS_SIMILAR_FACTORS]->(:Decision)"
-   ],
+  "decision-caused-decision": {
+   "type": "CAUSED",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "Decision"
+   },
+   "description": "Decision -> Decision: one decision directly caused another (causation_type, confidence).",
    "properties": {
-    "fast_rp_cosine_similarity": "FLOAT NOT NULL"
+    "causation_type": {
+     "type": "STRING",
+     "description": "How the earlier decision caused the later one.",
+     "one_of": [
+      "contributing",
+      "direct",
+      "enabling"
+     ]
+    },
+    "confidence": {
+     "type": "FLOAT",
+     "description": "Confidence in the causal link, 0-1."
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 47
+    }
    }
   },
-  "INFLUENCED": {
-   "description": "Decision -> Decision: one decision influenced another.",
-   "count": 59,
-   "patterns": [
-    "(:Decision)-[:INFLUENCED]->(:Decision)"
-   ],
+  "decision-cited-decision": {
+   "type": "CITED",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "Decision"
+   },
+   "description": "Decision -> Decision the agent cited as evidence when it recorded the decision.",
    "properties": {
-    "influence_type": "STRING NOT NULL",
-    "weight": "FLOAT NOT NULL"
+    "method": {
+     "type": "STRING",
+     "description": "Tool whose results surfaced the precedent (for example find_precedents)."
+    },
+    "score": {
+     "type": "FLOAT",
+     "description": "Reciprocal rank of the precedent in the retrieval that surfaced it (1 = top hit)."
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 0,
+     "written_by": "agent (record_decision)"
+    }
    }
   },
-  "MADE_BY": {
+  "decision-has-similar-factors-decision": {
+   "type": "HAS_SIMILAR_FACTORS",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "Decision"
+   },
+   "description": "Decision -> Decision: GDS KNN over FastRP embeddings; structurally similar decisions.",
+   "properties": {
+    "fast_rp_cosine_similarity": {
+     "type": "FLOAT",
+     "description": "Cosine similarity of the FastRP embeddings, 0-1."
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 5124
+    }
+   }
+  },
+  "decision-influenced-decision": {
+   "type": "INFLUENCED",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "Decision"
+   },
+   "description": "Decision -> Decision: one decision influenced another (influence_type, weight).",
+   "properties": {
+    "influence_type": {
+     "type": "STRING",
+     "description": "How the earlier decision influenced the later one.",
+     "one_of": [
+      "context",
+      "policy",
+      "precedent"
+     ]
+    },
+    "weight": {
+     "type": "FLOAT",
+     "description": "Strength of the influence, 0-1."
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 59
+    }
+   }
+  },
+  "decision-informed-by-tool-call": {
+   "type": "INFORMED_BY",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "ToolCall"
+   },
+   "description": "Decision -> ToolCall whose results informed it.",
+   "extensions": {
+    "custom": {
+     "count": 0,
+     "written_by": "agent (record_decision)"
+    }
+   }
+  },
+  "decision-made-by-agent-session": {
+   "type": "MADE_BY",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "AgentSession"
+   },
    "description": "Decision -> Employee or AgentSession that made it.",
-   "count": 603,
-   "patterns": [
-    "(:Decision)-[:MADE_BY]->(:Employee)"
+   "aliases": [
+    "DECIDED_BY",
+    "APPROVED_BY"
    ],
-   "properties": {}
-  },
-  "OWNS": {
-   "description": "",
-   "count": 350,
-   "patterns": [
-    "(:Person)-[:OWNS]->(:Account)"
-   ],
-   "properties": {}
-  },
-  "OWNS_ACCOUNT": {
-   "description": "",
-   "count": 52,
-   "patterns": [
-    "(:Organization)-[:OWNS_ACCOUNT]->(:Account)"
-   ],
-   "properties": {}
-  },
-  "PRECEDENT_FOR": {
-   "description": "Decision -> Decision: cited as precedent.",
-   "count": 28,
-   "patterns": [
-    "(:Decision)-[:PRECEDENT_FOR]->(:Decision)"
-   ],
-   "properties": {
-    "outcome_relevance": "FLOAT NOT NULL",
-    "similarity_score": "FLOAT NOT NULL"
+   "extensions": {
+    "custom": {
+     "count": 0,
+     "written_by": "agent (record_decision)"
+    }
    }
   },
-  "REGARDING": {
-   "description": "",
-   "count": 100,
-   "patterns": [
-    "(:Alert)-[:REGARDING]->(:Account)",
-    "(:SupportTicket)-[:REGARDING]->(:Account)"
+  "decision-made-by-employee": {
+   "type": "MADE_BY",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "Employee"
+   },
+   "description": "Decision -> Employee or AgentSession that made it.",
+   "aliases": [
+    "DECIDED_BY",
+    "APPROVED_BY"
    ],
-   "properties": {}
-  },
-  "RELATED_TO": {
-   "description": "",
-   "count": 9,
-   "patterns": [
-    "(:SupportTicket)-[:RELATED_TO]->(:Transaction)"
-   ],
-   "properties": {}
-  },
-  "RESOLVED_BY": {
-   "description": "",
-   "count": 51,
-   "patterns": [
-    "(:Alert)-[:RESOLVED_BY]->(:Decision)",
-    "(:SupportTicket)-[:RESOLVED_BY]->(:Decision)"
-   ],
-   "properties": {}
-  },
-  "SHARES_HIGH_PERCENTAGE_OF_TRANSACTIONS_WITH": {
-   "description": "Account -> Account: GDS Node Similarity; weighted_jaccard_similarity in [0,1].",
-   "count": 216,
-   "patterns": [
-    "(:Account)-[:SHARES_HIGH_PERCENTAGE_OF_TRANSACTIONS_WITH]->(:Account)"
-   ],
-   "properties": {
-    "weighted_jaccard_similarity": "FLOAT NOT NULL"
+   "extensions": {
+    "custom": {
+     "count": 603
+    }
    }
   },
-  "SUBMITTED_BY": {
-   "description": "",
-   "count": 100,
-   "patterns": [
-    "(:SupportTicket)-[:SUBMITTED_BY]->(:Person)"
-   ],
-   "properties": {}
+  "decision-precedent-for-decision": {
+   "type": "PRECEDENT_FOR",
+   "from": {
+    "node": "Decision"
+   },
+   "to": {
+    "node": "Decision"
+   },
+   "description": "Decision -> Decision: the earlier decision is a precedent for the later one.",
+   "properties": {
+    "outcome_relevance": {
+     "type": "FLOAT",
+     "description": "How relevant the precedent's outcome is, 0-1."
+    },
+    "similarity_score": {
+     "type": "FLOAT",
+     "description": "Similarity between the two decisions, 0-1."
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 28
+    }
+   }
   },
-  "TO_ACCOUNT": {
-   "description": "",
-   "count": 2014,
-   "patterns": [
-    "(:Transaction)-[:TO_ACCOUNT]->(:Account)"
-   ],
-   "properties": {}
+  "organization-owns-account-account": {
+   "type": "OWNS_ACCOUNT",
+   "from": {
+    "node": "Organization"
+   },
+   "to": {
+    "node": "Account"
+   },
+   "description": "Organization -> Account the business owns.",
+   "extensions": {
+    "custom": {
+     "count": 52
+    }
+   }
   },
-  "TRIGGERED_BY": {
-   "description": "",
-   "count": 57,
-   "patterns": [
-    "(:Alert)-[:TRIGGERED_BY]->(:Transaction)"
+  "person-owns-account": {
+   "type": "OWNS",
+   "from": {
+    "node": "Person"
+   },
+   "to": {
+    "node": "Account"
+   },
+   "description": "Person -> Account the customer owns.",
+   "aliases": [
+    "HAS_ACCOUNT"
    ],
-   "properties": {}
+   "extensions": {
+    "custom": {
+     "count": 350
+    }
+   }
   },
-  "WORKS_FOR": {
-   "description": "",
-   "count": 146,
-   "patterns": [
-    "(:Person)-[:WORKS_FOR]->(:Organization)"
+  "person-works-for-organization": {
+   "type": "WORKS_FOR",
+   "from": {
+    "node": "Person"
+   },
+   "to": {
+    "node": "Organization"
+   },
+   "description": "Person -> Organization that employs them (role, start_date).",
+   "aliases": [
+    "EMPLOYED_BY"
    ],
    "properties": {
-    "role": "STRING NOT NULL",
-    "start_date": "DATE NOT NULL"
+    "role": {
+     "type": "STRING",
+     "description": "Role at the organization.",
+     "one_of": [
+      "Contractor",
+      "Director",
+      "Employee",
+      "Executive",
+      "Manager"
+     ]
+    },
+    "start_date": {
+     "type": "DATE",
+     "description": "Employment start date."
+    }
+   },
+   "extensions": {
+    "custom": {
+     "count": 146
+    }
    }
+  },
+  "support-ticket-assigned-to-employee": {
+   "type": "ASSIGNED_TO",
+   "from": {
+    "node": "SupportTicket"
+   },
+   "to": {
+    "node": "Employee"
+   },
+   "description": "Alert or SupportTicket -> Employee handling it.",
+   "extensions": {
+    "custom": {
+     "count": 74
+    }
+   }
+  },
+  "support-ticket-regarding-account": {
+   "type": "REGARDING",
+   "from": {
+    "node": "SupportTicket"
+   },
+   "to": {
+    "node": "Account"
+   },
+   "description": "Alert or SupportTicket -> Account it concerns.",
+   "extensions": {
+    "custom": {
+     "count": 58
+    }
+   }
+  },
+  "support-ticket-related-to-transaction": {
+   "type": "RELATED_TO",
+   "from": {
+    "node": "SupportTicket"
+   },
+   "to": {
+    "node": "Transaction"
+   },
+   "description": "SupportTicket -> Transaction it is about (for example a disputed payment).",
+   "extensions": {
+    "custom": {
+     "count": 9
+    }
+   }
+  },
+  "support-ticket-resolved-by-decision": {
+   "type": "RESOLVED_BY",
+   "from": {
+    "node": "SupportTicket"
+   },
+   "to": {
+    "node": "Decision"
+   },
+   "description": "Alert or SupportTicket -> Decision that resolved it.",
+   "extensions": {
+    "custom": {
+     "count": 19
+    }
+   }
+  },
+  "support-ticket-submitted-by-person": {
+   "type": "SUBMITTED_BY",
+   "from": {
+    "node": "SupportTicket"
+   },
+   "to": {
+    "node": "Person"
+   },
+   "description": "SupportTicket -> Person (customer) who opened it.",
+   "extensions": {
+    "custom": {
+     "count": 100
+    }
+   }
+  },
+  "transaction-counterparty-organization": {
+   "type": "COUNTERPARTY",
+   "from": {
+    "node": "Transaction"
+   },
+   "to": {
+    "node": "Organization"
+   },
+   "description": "Transaction -> Organization on the other side of the payment (merchant, broker, bank).",
+   "extensions": {
+    "custom": {
+     "count": 400
+    }
+   }
+  },
+  "transaction-from-account-account": {
+   "type": "FROM_ACCOUNT",
+   "from": {
+    "node": "Transaction"
+   },
+   "to": {
+    "node": "Account"
+   },
+   "description": "Transaction -> Account the money left (the sender). Money flows (:Account)<-[:FROM_ACCOUNT]-(:Transaction)-[:TO_ACCOUNT]->(:Account).",
+   "aliases": [
+    "SENT_FROM",
+    "SENDER",
+    "DEBITED"
+   ],
+   "extensions": {
+    "custom": {
+     "count": 2014
+    }
+   }
+  },
+  "transaction-to-account-account": {
+   "type": "TO_ACCOUNT",
+   "from": {
+    "node": "Transaction"
+   },
+   "to": {
+    "node": "Account"
+   },
+   "description": "Transaction -> Account the money arrived in (the receiver).",
+   "aliases": [
+    "SENT_TO",
+    "RECEIVER",
+    "CREDITED"
+   ],
+   "extensions": {
+    "custom": {
+     "count": 2014
+    }
+   }
+  }
+ },
+ "extensions": {
+  "custom": {
+   "notes": [
+    "Vector similarity scores are in [0,1] (1 = identical, 0.5 = orthogonal).",
+    "Never return *_embedding properties; they are large and meaningless to read.",
+    "Datetimes are ISO-8601 instants; compare with datetime('...')."
+   ],
+   "generated_by": "pipeline/finalize.py"
   }
  }
 }

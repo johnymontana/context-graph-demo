@@ -127,6 +127,7 @@ make graph ─► Neo4j + GDS ─► narrate ─► relate pull ─► finalize
   - `MATCH TRAIL` finds money cycles; four laundering rings are planted in the data;
   - `ANY SHORTEST` finds the path from a customer to a frozen account;
   - `SEARCH … COMBINE (VECTOR, FULLTEXT) USING WRRF` runs hybrid precedent search inside the engine.
+- **An ontology in the graph:** the schema is a [Neo4j Ontology Graph Spec](https://neo4j.com/docs/ontology-graph-spec/) 1.1.0 document, stored in the Relate snapshot (`db.ontology.set`). It is descriptive as well as a schema: every node and relationship type has a description, properties carry units, ranges, allowed values (`one_of`) and id formats (`pattern`), and node types list `aliases` ("customer" → Person). The agent grounds its Cypher on it through `CALL db.ontology.get()`, and `execute_cypher` reviews each query against it: unknown names get the ontology's suggestion, and values outside `one_of` get the allowed values. The browser's schema drawer and console read the same document from relate-wasm.
 - **Decision traces:** reasoning, causal chains, similar decisions, and structural lookalikes from FastRP vectors, searched in the browser.
 
 ## Quick start
@@ -196,8 +197,8 @@ context-graph/
 | `trace_connection_to_frozen` | Shortest path to a frozen account (`ANY SHORTEST`) |
 | `explain_graph_analytics` | What the GDS features mean and how they were computed |
 | `get_policy` | Current policy rules |
-| `get_schema` | The graph's ontology |
-| `execute_cypher` | Model-written read-only Cypher, against a read-only server |
+| `get_schema` | The graph's ontology, a [Neo4j Ontology Graph Spec](https://neo4j.com/docs/ontology-graph-spec/) document read from Relate with `CALL db.ontology.get()` |
+| `execute_cypher` | Model-written read-only Cypher, against a read-only server. Checked first with `EXPLAIN` and against the ontology; warnings come back with remedies for one repair |
 | `record_decision` | Records a decision trace; needs the user's approval |
 | `push_decision_upstream` | Optional write-back to Neo4j; appears only when configured, needs approval |
 

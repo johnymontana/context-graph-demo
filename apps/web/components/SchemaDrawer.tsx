@@ -13,6 +13,8 @@ import {
   Badge,
   Separator,
   HStack,
+  Link,
+  Code,
 } from "@chakra-ui/react";
 import dynamic from "next/dynamic";
 import { getGraphSchema, schemaToGraphData, type GraphData } from "@/lib/api";
@@ -33,6 +35,7 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
   const [schemaData, setSchemaData] = useState<GraphData | null>(null);
   const [loading, setLoading] = useState(false);
   const [manifest, setManifest] = useState<Record<string, any> | null>(null);
+  const [ontology, setOntology] = useState<{ version?: string; schema?: string; source?: string } | null>(null);
 
   // Load schema when drawer opens
   useEffect(() => {
@@ -43,6 +46,7 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
           const data = schemaToGraphData(schema);
           setSchemaData(data);
           setManifest(schema.manifest ?? null);
+          setOntology(schema.ontology?.schema ? { version: schema.ontology.version, schema: schema.ontology.schema, source: schema.ontology_source } : null);
         })
         .catch((error) => {
           console.error("Failed to load graph schema:", error);
@@ -252,6 +256,16 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
                           Built {String(manifest.built_at).slice(0, 19).replace("T", " ")} UTC ·
                           store {String(manifest.store_sha256).slice(0, 12)}
                         </Text>
+                        {ontology && (
+                          <Text>
+                            Ontology:{" "}
+                            <Link href="https://neo4j.com/docs/ontology-graph-spec/" target="_blank" rel="noopener" color="blue.500">
+                              Neo4j Ontology Graph Spec {ontology.schema?.match(/\/(\d+\.\d+\.\d+)\//)?.[1] ?? ""}
+                            </Link>{" "}
+                            · version {ontology.version} · stored in the graph, read with <Code fontSize="xs">{ontology.source}</Code> ·{" "}
+                            <Link href="/graph/ontology.json" target="_blank" color="blue.500">JSON</Link>
+                          </Text>
+                        )}
                         <Text fontSize="xs" color="fg.muted">
                           Decisions the agent records are written to its own sandbox
                           copy; they get approximate (inductive) FastRP embeddings and
@@ -269,9 +283,11 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
                     Graph Schema
                   </Heading>
                   <Text color="fg.muted" mb={4}>
-                    The context graph contains the following entity types and
-                    their relationships. This schema visualization shows how
-                    data is connected in the knowledge graph.
+                    Drawn from the graph&apos;s ontology, a Neo4j Ontology Graph Spec
+                    document stored in Relate: every node type and relationship
+                    pattern, including the ones the agent writes when it records a
+                    decision (count 0 until it does). The agent reads the same
+                    document with get_schema before writing Cypher.
                   </Text>
                   <Box
                     h="350px"

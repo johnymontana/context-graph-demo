@@ -156,7 +156,7 @@ export function QueryInspector({ target, onRun }: { target: InspectorTarget | nu
 function RepairLoop({ attempts, onRun }: { attempts: NonNullable<InspectorTarget["attempts"]>; onRun: (s: string, p: Record<string, unknown>) => void }) {
   return (
     <VStack align="stretch" gap={2}>
-      <Text fontSize="xs" fontWeight="semibold" color="fg.muted">REPAIR LOOP: the model wrote Cypher, Relate&apos;s EXPLAIN flagged it, the model fixed it</Text>
+      <Text fontSize="xs" fontWeight="semibold" color="fg.muted">REPAIR LOOP: the model wrote Cypher, Relate&apos;s EXPLAIN and the graph&apos;s ontology flagged it, the model fixed it</Text>
       {attempts.map((a, i) => (
         <Fragment key={i}>
           <Box borderLeftWidth="3px" borderColor={a.status === "ok" ? "green.400" : "orange.400"} pl={3}>
