@@ -1,0 +1,86 @@
+name: Rebuild graph snapshot
+
+# Regenerates the data, recomputes embeddings and Neo4j GDS features, exports to Relate, checks
+# parity (every tool query, Neo4j vs Relate) and opens a PR when the snapshot changed.
+# Deterministic inputs (seed, anchor date, concurrency=1 GDS) mean an unchanged pipeline yields an
+# unchanged store, so most nights produce no PR.
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      run_evals:
+        description: Run the eve evals against the rebuilt snapshot
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: graph-rebuild
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      neo4j:
+        image: neo4j:2026.10.2-enterprise
+        ports: ["17474:7474", "17687:7687"]
+        env:
+          NEO4J_AUTH: neo4j/pipelinepassword
+          NEO4J_ACCEPT_LICENSE_AGREEMENT: "yes"
+          NEO4J_PLUGINS: '["graph-data-science"]'
+          NEO4J_dbms_security_procedures_unrestricted: gds.*
+          NEO4J_dbms_security_procedures_allowlist: gds.*,db.*
+        options: >-
+          --health-cmd "cypher-shell -u neo4j -p pipelinepassword 'RETURN 1'"
+          --health-interval 5s --health-timeout 20s --health-retries 60
+    env:
+      NEO4J_PASSWORD: pipelinepassword
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      EMBED_MODE: ${{ secrets.OPENAI_API_KEY != '' && 'openai' || 'hash' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: 26
+          cache: npm
+      - uses: ./.github/actions/setup-relate
+      - run: npm ci
+      - name: Embedding cache (keyed by model + text, so only new text is embedded)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        with:
+          path: pipeline/.cache
+          key: embeddings-${{ hashFiles('pipeline/generate_sample_data.py', 'pipeline/embed.py', 'pipeline/data/decision_narratives.jsonl') }}
+          restore-keys: embeddings-
+      # Narratives come from the committed cache; with the secret set, only decisions whose context
+      # changed are rewritten (and the updated cache is part of the PR).
+      - name: Build the snapshot (generate, narrate, embed, GDS, export, finalize, parity)
+        run: make graph-ci
+      - name: Tool tests against the new snapshot
+        run: npm test
+      - name: Evals (optional)
+        if: ${{ inputs.run_evals }}
+        run: npx eve eval
+      - name: Open a PR if the snapshot changed
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676  # v7
+        with:
+          branch: bot/graph-snapshot
+          commit-message: "chore(graph): rebuild snapshot"
+          title: "Rebuild graph snapshot"
+          body: |
+            Nightly rebuild of the Relate snapshot from Neo4j + GDS.
+
+            Parity (data and every tool query, Neo4j vs Relate) and the tool tests passed.
+            See `agent/sandbox/workspace/manifest.json` for versions, GDS settings and results.
+          add-paths: |
+            agent/sandbox/workspace
+            agent/lib/snapshot.generated.ts
+            apps/web/public/graph
+            pipeline/data

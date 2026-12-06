@@ -1,0 +1,681 @@
+{
+  "format_version": 5,
+  "next_node_id": 3557,
+  "next_rel_id": 13655,
+  "checkpoint_lsn": 48,
+  "commit_ts": 48,
+  "node_parts": [
+    {
+      "path": "nodes/0-262144-abaac36380a39585085f7e0986efdcd5.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 3557,
+      "bytes": 10744194
+    }
+  ],
+  "rel_parts": [
+    {
+      "path": "relationships/0-262144-150520fdf48da62f962a81322575bfe3.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 13655,
+      "bytes": 212353
+    }
+  ],
+  "bytes_per_node": 3023.3020502856843,
+  "bytes_per_rel": 15.586313662971651,
+  "codec": "parquet",
+  "indexes": [
+    {
+      "name": "account_id_unique",
+      "label": "Account",
+      "property": "id#RANGE#account_id_unique"
+    },
+    {
+      "name": "account_number_idx",
+      "label": "Account",
+      "property": "account_number"
+    },
+    {
+      "name": "agent_session_id_unique",
+      "label": "AgentSession",
+      "property": "id#RANGE#agent_session_id_unique"
+    },
+    {
+      "name": "alert_id_unique",
+      "label": "Alert",
+      "property": "id#RANGE#alert_id_unique"
+    },
+    {
+      "name": "decision_fastrp_idx",
+      "label": "Decision",
+      "property": "fast_rp_embedding#VECTOR#decision_fastrp_idx"
+    },
+    {
+      "name": "decision_id_unique",
+      "label": "Decision",
+      "property": "id#RANGE#decision_id_unique"
+    },
+    {
+      "name": "decision_reasoning_idx",
+      "label": "Decision",
+      "property": "reasoning_embedding#VECTOR#decision_reasoning_idx"
+    },
+    {
+      "name": "decision_text_ft",
+      "label": "Decision",
+      "property": "reasoning,reasoning_summary#FULLTEXT#decision_text_ft"
+    },
+    {
+      "name": "decision_timestamp_idx",
+      "label": "Decision",
+      "property": "decision_timestamp"
+    },
+    {
+      "name": "decision_type_idx",
+      "label": "Decision",
+      "property": "decision_type,category#RANGE#decision_type_idx"
+    },
+    {
+      "name": "employee_id_unique",
+      "label": "Employee",
+      "property": "id#RANGE#employee_id_unique"
+    },
+    {
+      "name": "organization_id_unique",
+      "label": "Organization",
+      "property": "id#RANGE#organization_id_unique"
+    },
+    {
+      "name": "person_email_idx",
+      "label": "Person",
+      "property": "email"
+    },
+    {
+      "name": "person_id_unique",
+      "label": "Person",
+      "property": "id#RANGE#person_id_unique"
+    },
+    {
+      "name": "person_name_ft",
+      "label": "Person",
+      "property": "name#FULLTEXT#person_name_ft"
+    },
+    {
+      "name": "person_name_idx",
+      "label": "Person",
+      "property": "normalized_name"
+    },
+    {
+      "name": "policy_description_idx",
+      "label": "Policy",
+      "property": "description_embedding#VECTOR#policy_description_idx"
+    },
+    {
+      "name": "policy_id_unique",
+      "label": "Policy",
+      "property": "id#RANGE#policy_id_unique"
+    },
+    {
+      "name": "policy_text_ft",
+      "label": "Policy",
+      "property": "name,description#FULLTEXT#policy_text_ft"
+    },
+    {
+      "name": "support_ticket_id_unique",
+      "label": "SupportTicket",
+      "property": "id#RANGE#support_ticket_id_unique"
+    },
+    {
+      "name": "tool_call_id_unique",
+      "label": "ToolCall",
+      "property": "id#RANGE#tool_call_id_unique"
+    },
+    {
+      "name": "transaction_id_unique",
+      "label": "Transaction",
+      "property": "id#RANGE#transaction_id_unique"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "account_id_unique",
+      "relationship": false,
+      "label": "Account",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "agent_session_id_unique",
+      "relationship": false,
+      "label": "AgentSession",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "alert_id_unique",
+      "relationship": false,
+      "label": "Alert",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "decision_id_unique",
+      "relationship": false,
+      "label": "Decision",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "employee_id_unique",
+      "relationship": false,
+      "label": "Employee",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "organization_id_unique",
+      "relationship": false,
+      "label": "Organization",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "person_id_unique",
+      "relationship": false,
+      "label": "Person",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "policy_id_unique",
+      "relationship": false,
+      "label": "Policy",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "support_ticket_id_unique",
+      "relationship": false,
+      "label": "SupportTicket",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "tool_call_id_unique",
+      "relationship": false,
+      "label": "ToolCall",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "transaction_id_unique",
+      "relationship": false,
+      "label": "Transaction",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    }
+  ],
+  "theater": {
+    "databases": {
+      "neo4j": [
+        25,
+        false
+      ],
+      "system": [
+        25,
+        false
+      ],
+      "system_ontologies": [
+        25,
+        false
+      ]
+    },
+    "index_details": {
+      "account_id_unique": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Account"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "account_number_idx": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Account"
+        ],
+        "properties": [
+          "account_number"
+        ],
+        "with_properties": []
+      },
+      "agent_session_id_unique": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "AgentSession"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "alert_id_unique": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Alert"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "decision_fastrp_idx": {
+        "kind": "Vector",
+        "relationship": false,
+        "labels": [
+          "Decision"
+        ],
+        "properties": [
+          "fast_rp_embedding"
+        ],
+        "with_properties": []
+      },
+      "decision_id_unique": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Decision"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "decision_reasoning_idx": {
+        "kind": "Vector",
+        "relationship": false,
+        "labels": [
+          "Decision"
+        ],
+        "properties": [
+          "reasoning_embedding"
+        ],
+        "with_properties": []
+      },
+      "decision_text_ft": {
+        "kind": "Fulltext",
+        "relationship": false,
+        "labels": [
+          "Decision"
+        ],
+        "properties": [
+          "reasoning",
+          "reasoning_summary"
+        ],
+        "with_properties": []
+      },
+      "decision_timestamp_idx": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Decision"
+        ],
+        "properties": [
+          "decision_timestamp"
+        ],
+        "with_properties": []
+      },
+      "decision_type_idx": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Decision"
+        ],
+        "properties": [
+          "decision_type",
+          "category"
+        ],
+        "with_properties": []
+      },
+      "employee_id_unique": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Employee"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "organization_id_unique": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Organization"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "person_email_idx": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Person"
+        ],
+        "properties": [
+          "email"
+        ],
+        "with_properties": []
+      },
+      "person_id_unique": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Person"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "person_name_ft": {
+        "kind": "Fulltext",
+        "relationship": false,
+        "labels": [
+          "Person"
+        ],
+        "properties": [
+          "name"
+        ],
+        "with_properties": []
+      },
+      "person_name_idx": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Person"
+        ],
+        "properties": [
+          "normalized_name"
+        ],
+        "with_properties": []
+      },
+      "policy_description_idx": {
+        "kind": "Vector",
+        "relationship": false,
+        "labels": [
+          "Policy"
+        ],
+        "properties": [
+          "description_embedding"
+        ],
+        "with_properties": []
+      },
+      "policy_id_unique": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Policy"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "policy_text_ft": {
+        "kind": "Fulltext",
+        "relationship": false,
+        "labels": [
+          "Policy"
+        ],
+        "properties": [
+          "name",
+          "description"
+        ],
+        "with_properties": []
+      },
+      "support_ticket_id_unique": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "SupportTicket"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "tool_call_id_unique": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ToolCall"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "transaction_id_unique": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Transaction"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      }
+    },
+    "index_options": {
+      "account_id_unique": {},
+      "account_number_idx": {},
+      "agent_session_id_unique": {},
+      "alert_id_unique": {},
+      "decision_fastrp_idx": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "vector.default_search_expansion_factor": {
+              "t": "float",
+              "v": 3.0
+            },
+            "vector.dimensions": {
+              "t": "int",
+              "v": 128
+            },
+            "vector.hnsw.ef_construction": {
+              "t": "int",
+              "v": 100
+            },
+            "vector.hnsw.m": {
+              "t": "int",
+              "v": 16
+            },
+            "vector.quantization.type": {
+              "t": "string",
+              "v": "BINARY"
+            },
+            "vector.similarity_function": {
+              "t": "string",
+              "v": "COSINE"
+            }
+          }
+        }
+      },
+      "decision_id_unique": {},
+      "decision_reasoning_idx": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "vector.default_search_expansion_factor": {
+              "t": "float",
+              "v": 3.0
+            },
+            "vector.dimensions": {
+              "t": "int",
+              "v": 1536
+            },
+            "vector.hnsw.ef_construction": {
+              "t": "int",
+              "v": 100
+            },
+            "vector.hnsw.m": {
+              "t": "int",
+              "v": 16
+            },
+            "vector.quantization.type": {
+              "t": "string",
+              "v": "BINARY"
+            },
+            "vector.similarity_function": {
+              "t": "string",
+              "v": "COSINE"
+            }
+          }
+        }
+      },
+      "decision_text_ft": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "fulltext.analyzer": {
+              "t": "string",
+              "v": "standard-no-stop-words"
+            },
+            "fulltext.eventually_consistent": {
+              "t": "bool",
+              "v": false
+            }
+          }
+        }
+      },
+      "decision_timestamp_idx": {},
+      "decision_type_idx": {},
+      "employee_id_unique": {},
+      "organization_id_unique": {},
+      "person_email_idx": {},
+      "person_id_unique": {},
+      "person_name_ft": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "fulltext.analyzer": {
+              "t": "string",
+              "v": "standard-no-stop-words"
+            },
+            "fulltext.eventually_consistent": {
+              "t": "bool",
+              "v": false
+            }
+          }
+        }
+      },
+      "person_name_idx": {},
+      "policy_description_idx": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "vector.default_search_expansion_factor": {
+              "t": "float",
+              "v": 3.0
+            },
+            "vector.dimensions": {
+              "t": "int",
+              "v": 1536
+            },
+            "vector.hnsw.ef_construction": {
+              "t": "int",
+              "v": 100
+            },
+            "vector.hnsw.m": {
+              "t": "int",
+              "v": 16
+            },
+            "vector.quantization.type": {
+              "t": "string",
+              "v": "BINARY"
+            },
+            "vector.similarity_function": {
+              "t": "string",
+              "v": "COSINE"
+            }
+          }
+        }
+      },
+      "policy_id_unique": {},
+      "policy_text_ft": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "fulltext.analyzer": {
+              "t": "string",
+              "v": "standard-no-stop-words"
+            },
+            "fulltext.eventually_consistent": {
+              "t": "bool",
+              "v": false
+            }
+          }
+        }
+      },
+      "support_ticket_id_unique": {},
+      "tool_call_id_unique": {},
+      "transaction_id_unique": {}
+    },
+    "graph_types": {},
+    "current_graph_type": {
+      "node_types": [],
+      "edge_types": [],
+      "constraints": [],
+      "drop_constraint_names": []
+    },
+    "derived_constraints": {}
+  },
+  "query_engine": "in-memory",
+  "write_engine": "local"
+}

@@ -1,0 +1,15 @@
+name: Set up Relate
+description: Installs the pinned Relate CLI (same build and checksum as agent/sandbox/sandbox.ts).
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        version=v1.5.0
+        sum=fc4eec69a6bd1d6ece7a08fb058171d932aeee0ab4c53b6b8be194263a59dd1c   # linux amd64
+        tmp=$(mktemp -d)
+        curl -sSfL -o "$tmp/relate" "https://github.com/relatedb/relate/releases/download/$version/relate-linux-amd64"
+        echo "$sum  $tmp/relate" | sha256sum -c -
+        sudo install -m 0755 "$tmp/relate" /usr/local/bin/relate
+        relate --version | head -1

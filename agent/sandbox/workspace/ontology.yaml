@@ -1,0 +1,324 @@
+name: context-graph
+description: 'Financial-services decision graph: customers, accounts, transactions, and the decisions made about them with
+  full reasoning, plus GDS analytics (FastRP, KNN, Leiden, PageRank, Node Similarity).'
+notes:
+- Vector similarity scores are in [0,1] (1 = identical, 0.5 = orthogonal).
+- Never return *_embedding properties; they are large and meaningless to read.
+- Datetimes are ISO-8601 instants; compare with datetime('...').
+labels:
+  Account:
+    description: A bank or trading account. community_id = Leiden community over shared transactions; flagged_transaction_influence
+      = personalised PageRank from flagged transactions (0-1).
+    count: 350
+    properties:
+      account_number: STRING NOT NULL
+      account_type: STRING NOT NULL
+      balance: FLOAT NOT NULL
+      community_id: INTEGER NOT NULL
+      created_at: ZONED DATETIME NOT NULL
+      currency: STRING NOT NULL
+      flagged_transaction_influence: FLOAT NOT NULL
+      id: STRING NOT NULL
+      opened_date: DATE NOT NULL
+      risk_tier: STRING NOT NULL
+      source_system: STRING NOT NULL
+      status: STRING NOT NULL
+  AccountCommunity:
+    description: Leiden community of accounts that share transactions, with flag-rate statistics.
+    count: 10
+    properties:
+      account_count: INTEGER NOT NULL
+      account_types: LIST<STRING NOT NULL> NOT NULL
+      avg_account_balance: FLOAT NOT NULL
+      flagged_transactions: INTEGER NOT NULL
+      id: INTEGER NOT NULL
+      median_account_balance: FLOAT NOT NULL
+      percent_flagged_transactions: FLOAT NOT NULL
+      total_transactions: INTEGER NOT NULL
+  Alert:
+    description: A fraud or compliance alert.
+    count: 83
+    properties:
+      alert_number: STRING NOT NULL
+      alert_type: STRING NOT NULL
+      created_at: ZONED DATETIME NOT NULL
+      description: STRING NOT NULL
+      id: STRING NOT NULL
+      resolved_at: STRING NOT NULL | ZONED DATETIME NOT NULL
+      risk_score: FLOAT NOT NULL
+      severity: STRING NOT NULL
+      source_system: STRING NOT NULL
+      status: STRING NOT NULL
+      triggered_at: ZONED DATETIME NOT NULL
+  Decision:
+    description: A recorded decision with its reasoning (decision trace). fast_rp_embedding = GDS FastRP structural embedding
+      (128-d); reasoning_embedding = OpenAI text embedding (1536-d); community_id = Leiden community; pagerank = influence
+      in the decision graph. approximate=true marks agent-made values not yet recomputed by GDS.
+    count: 603
+    properties:
+      category: STRING NOT NULL
+      community_id: INTEGER NOT NULL
+      confidence_score: FLOAT NOT NULL
+      created_at: ZONED DATETIME NOT NULL
+      decision_timestamp: ZONED DATETIME NOT NULL
+      decision_type: STRING NOT NULL
+      fast_rp_embedding: LIST<FLOAT NOT NULL> NOT NULL
+      id: STRING NOT NULL
+      pagerank: FLOAT NOT NULL
+      reasoning: STRING NOT NULL
+      reasoning_embedding: LIST<FLOAT NOT NULL> NOT NULL
+      reasoning_summary: STRING NOT NULL
+      risk_factors: LIST<NOTHING> NOT NULL | LIST<STRING NOT NULL> NOT NULL
+      source_system: STRING NOT NULL
+      status: STRING NOT NULL
+  DecisionCommunity:
+    description: Leiden community of decisions that share factors, with category mix and rejection rate.
+    count: 101
+    properties:
+      categories: LIST<STRING NOT NULL> NOT NULL
+      decision_count: INTEGER NOT NULL
+      decision_types: LIST<STRING NOT NULL> NOT NULL
+      id: INTEGER NOT NULL
+      rejection_rate: FLOAT NOT NULL
+  Employee:
+    description: Bank staff who make, approve or escalate decisions.
+    count: 30
+    properties:
+      authorization_level: INTEGER NOT NULL
+      created_at: ZONED DATETIME NOT NULL
+      department: STRING NOT NULL
+      employee_id: STRING NOT NULL
+      id: STRING NOT NULL
+      name: STRING NOT NULL
+      role: STRING NOT NULL
+  GraphBuild:
+    description: Provenance of the GDS run that produced the analytics (versions, settings, results).
+    count: 1
+    properties:
+      gds_run_at: ZONED DATETIME NOT NULL
+      gds_version: STRING NOT NULL
+      id: STRING NOT NULL
+      neo4j_version: STRING NOT NULL
+      results_json: STRING NOT NULL
+      settings_json: STRING NOT NULL
+  Organization:
+    description: 'A company: employer of persons, owner of business accounts.'
+    count: 50
+    properties:
+      country: STRING NOT NULL
+      created_at: ZONED DATETIME NOT NULL
+      id: STRING NOT NULL
+      industry: STRING NOT NULL
+      name: STRING NOT NULL
+      normalized_name: STRING NOT NULL
+      risk_rating: STRING NOT NULL
+      sanctions_status: STRING NOT NULL
+      source_systems: LIST<STRING NOT NULL> NOT NULL
+      type: STRING NOT NULL
+  Person:
+    description: A customer (individual). Owns accounts; subject of decisions.
+    count: 200
+    properties:
+      created_at: ZONED DATETIME NOT NULL
+      date_of_birth: DATE NOT NULL
+      email: STRING NOT NULL
+      id: STRING NOT NULL
+      name: STRING NOT NULL
+      normalized_name: STRING NOT NULL
+      phone: STRING NOT NULL
+      risk_score: FLOAT NOT NULL | INTEGER NOT NULL
+      source_systems: LIST<STRING NOT NULL> NOT NULL
+  Policy:
+    description: A business rule decisions apply (APPLIES_POLICY), with thresholds.
+    count: 15
+    properties:
+      category: STRING NOT NULL
+      created_at: ZONED DATETIME NOT NULL
+      description: STRING NOT NULL
+      description_embedding: LIST<FLOAT NOT NULL> NOT NULL
+      effective_date: DATE NOT NULL
+      id: STRING NOT NULL
+      name: STRING NOT NULL
+      threshold_rules: STRING NOT NULL
+      version: STRING NOT NULL
+  SupportTicket:
+    description: A customer support ticket.
+    count: 100
+    properties:
+      channel: STRING NOT NULL
+      created_at: ZONED DATETIME NOT NULL
+      description: STRING NOT NULL
+      id: STRING NOT NULL
+      priority: STRING NOT NULL
+      resolved_at: STRING NOT NULL
+      satisfaction_score: INTEGER NOT NULL
+      source_system: STRING NOT NULL
+      status: STRING NOT NULL
+      subject: STRING NOT NULL
+      submitted_at: ZONED DATETIME NOT NULL
+      ticket_number: STRING NOT NULL
+      ticket_type: STRING NOT NULL
+  Transaction:
+    description: A money movement between accounts (FROM_ACCOUNT / TO_ACCOUNT). status may be 'flagged'.
+    count: 2014
+    properties:
+      amount: FLOAT NOT NULL
+      channel: STRING NOT NULL
+      created_at: ZONED DATETIME NOT NULL
+      currency: STRING NOT NULL
+      description: STRING NOT NULL
+      id: STRING NOT NULL
+      risk_score: FLOAT NOT NULL
+      source_system: STRING NOT NULL
+      status: STRING NOT NULL
+      timestamp: ZONED DATETIME NOT NULL
+      transaction_id: STRING NOT NULL
+      type: STRING NOT NULL
+relationships:
+  ABOUT:
+    description: Decision -> Person/Account/Transaction/Organization it concerns.
+    count: 880
+    patterns:
+    - (:Decision)-[:ABOUT]->(:Account)
+    - (:Decision)-[:ABOUT]->(:Organization)
+    - (:Decision)-[:ABOUT]->(:Person)
+    properties: {}
+  APPLIED_POLICY:
+    description: Decision -> Policy applied.
+    count: 326
+    patterns:
+    - (:Decision)-[:APPLIED_POLICY]->(:Policy)
+    properties: {}
+  ASSIGNED_TO:
+    description: ''
+    count: 126
+    patterns:
+    - (:Alert)-[:ASSIGNED_TO]->(:Employee)
+    - (:SupportTicket)-[:ASSIGNED_TO]->(:Employee)
+    properties: {}
+  BELONGS_TO_ACCOUNT_COMMUNITY:
+    description: Account -> AccountCommunity (Leiden).
+    count: 350
+    patterns:
+    - (:Account)-[:BELONGS_TO_ACCOUNT_COMMUNITY]->(:AccountCommunity)
+    properties: {}
+  BELONGS_TO_DECISION_COMMUNITY:
+    description: Decision -> DecisionCommunity (Leiden).
+    count: 603
+    patterns:
+    - (:Decision)-[:BELONGS_TO_DECISION_COMMUNITY]->(:DecisionCommunity)
+    properties: {}
+  CAUSED:
+    description: 'Decision -> Decision: one decision directly caused another.'
+    count: 47
+    patterns:
+    - (:Decision)-[:CAUSED]->(:Decision)
+    properties:
+      causation_type: STRING NOT NULL
+      confidence: FLOAT NOT NULL
+  COUNTERPARTY:
+    description: ''
+    count: 400
+    patterns:
+    - (:Transaction)-[:COUNTERPARTY]->(:Organization)
+    properties: {}
+  FROM_ACCOUNT:
+    description: ''
+    count: 2014
+    patterns:
+    - (:Transaction)-[:FROM_ACCOUNT]->(:Account)
+    properties: {}
+  HAS_SIMILAR_FACTORS:
+    description: 'Decision -> Decision: GDS KNN over FastRP; fast_rp_cosine_similarity in [0,1].'
+    count: 5124
+    patterns:
+    - (:Decision)-[:HAS_SIMILAR_FACTORS]->(:Decision)
+    properties:
+      fast_rp_cosine_similarity: FLOAT NOT NULL
+  INFLUENCED:
+    description: 'Decision -> Decision: one decision influenced another.'
+    count: 59
+    patterns:
+    - (:Decision)-[:INFLUENCED]->(:Decision)
+    properties:
+      influence_type: STRING NOT NULL
+      weight: FLOAT NOT NULL
+  MADE_BY:
+    description: Decision -> Employee or AgentSession that made it.
+    count: 603
+    patterns:
+    - (:Decision)-[:MADE_BY]->(:Employee)
+    properties: {}
+  OWNS:
+    description: ''
+    count: 350
+    patterns:
+    - (:Person)-[:OWNS]->(:Account)
+    properties: {}
+  OWNS_ACCOUNT:
+    description: ''
+    count: 52
+    patterns:
+    - (:Organization)-[:OWNS_ACCOUNT]->(:Account)
+    properties: {}
+  PRECEDENT_FOR:
+    description: 'Decision -> Decision: cited as precedent.'
+    count: 28
+    patterns:
+    - (:Decision)-[:PRECEDENT_FOR]->(:Decision)
+    properties:
+      outcome_relevance: FLOAT NOT NULL
+      similarity_score: FLOAT NOT NULL
+  REGARDING:
+    description: ''
+    count: 100
+    patterns:
+    - (:Alert)-[:REGARDING]->(:Account)
+    - (:SupportTicket)-[:REGARDING]->(:Account)
+    properties: {}
+  RELATED_TO:
+    description: ''
+    count: 9
+    patterns:
+    - (:SupportTicket)-[:RELATED_TO]->(:Transaction)
+    properties: {}
+  RESOLVED_BY:
+    description: ''
+    count: 51
+    patterns:
+    - (:Alert)-[:RESOLVED_BY]->(:Decision)
+    - (:SupportTicket)-[:RESOLVED_BY]->(:Decision)
+    properties: {}
+  SHARES_HIGH_PERCENTAGE_OF_TRANSACTIONS_WITH:
+    description: 'Account -> Account: GDS Node Similarity; weighted_jaccard_similarity in [0,1].'
+    count: 216
+    patterns:
+    - (:Account)-[:SHARES_HIGH_PERCENTAGE_OF_TRANSACTIONS_WITH]->(:Account)
+    properties:
+      weighted_jaccard_similarity: FLOAT NOT NULL
+  SUBMITTED_BY:
+    description: ''
+    count: 100
+    patterns:
+    - (:SupportTicket)-[:SUBMITTED_BY]->(:Person)
+    properties: {}
+  TO_ACCOUNT:
+    description: ''
+    count: 2014
+    patterns:
+    - (:Transaction)-[:TO_ACCOUNT]->(:Account)
+    properties: {}
+  TRIGGERED_BY:
+    description: ''
+    count: 57
+    patterns:
+    - (:Alert)-[:TRIGGERED_BY]->(:Transaction)
+    properties: {}
+  WORKS_FOR:
+    description: ''
+    count: 146
+    patterns:
+    - (:Person)-[:WORKS_FOR]->(:Organization)
+    properties:
+      role: STRING NOT NULL
+      start_date: DATE NOT NULL

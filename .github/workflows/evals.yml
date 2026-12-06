@@ -1,0 +1,43 @@
+name: Evals
+
+# Runs the eve evals (real model, real sandbox) on demand: against a local build, or against a
+# deployment URL. Costs model tokens, so it isn't on every push.
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Deployment URL to evaluate (empty = local build)
+        required: false
+      tag:
+        description: Only evals with this tag (e.g. safety)
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: eve eval
+        run: |
+          args=(--junit evals-junit.xml)
+          [ -n "${{ inputs.url }}" ] && args+=(--url "${{ inputs.url }}")
+          [ -n "${{ inputs.tag }}" ] && args+=(--tag "${{ inputs.tag }}")
+          npx eve eval "${args[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: always()
+        with:
+          name: evals-junit
+          path: evals-junit.xml
