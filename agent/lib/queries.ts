@@ -120,10 +120,17 @@ WITH effect, min(length(path)) AS distance WHERE distance <= $depth
 RETURN effect {.id, .decision_type, .category, .reasoning_summary, .decision_timestamp, distance: distance} AS decision
 ORDER BY distance, decision.decision_timestamp, decision.id`;
 
+/** The chains CAUSES and EFFECTS walk, as paths with their hop counts (shortest first), so
+ * get_causal_chain draws only the direction and depth it was asked for. */
 export const CAUSAL_GRAPH = `
 MATCH (d:Decision {id: $id})
-OPTIONAL MATCH p = (d)-[:CAUSED|INFLUENCED]-{1,3}(:Decision)
-RETURN d, collect(p)[0..40] AS paths`;
+OPTIONAL MATCH c = (:Decision)-[:CAUSED|INFLUENCED]->{1,3}(d)
+WITH d, c ORDER BY length(c)
+WITH d, collect(c)[0..40] AS causes
+OPTIONAL MATCH e = (d)-[:CAUSED|INFLUENCED]->{1,3}(:Decision)
+WITH d, causes, e ORDER BY length(e)
+RETURN d, [p IN causes | {hops: length(p), path: p}] AS causes,
+       [p IN collect(e)[0..40] | {hops: length(p), path: p}] AS effects`;
 
 // ---------- GDS-derived (precomputed at build time) ----------
 
@@ -251,20 +258,23 @@ RETURN d {.id, .decision_type, .category, .status, .decision_timestamp, .reasoni
 
 // ---------- policies ----------
 
+// Every Policy property except description_embedding (1,536 floats per policy).
+const POLICY = "p {.id, .name, .category, .description, .threshold_rules, .version, .effective_date, .created_at}";
+
 export const POLICIES = `
 MATCH (p:Policy)
 WHERE $category IS NULL OR p.category = $category
-RETURN p {.*} AS policy
+RETURN ${POLICY} AS policy
 ORDER BY p.name`;
 
 export const POLICIES_SEMANTIC = `
 CALL db.index.vector.queryNodes('policy_description_idx', $k, $embedding) YIELD node AS p, score
-RETURN p {.*} AS policy, score
+RETURN ${POLICY} AS policy, score
 ORDER BY score DESC, policy.name`;
 
 export const POLICIES_FULLTEXT = `
 CALL db.index.fulltext.queryNodes('policy_text_ft', $text) YIELD node AS p, score
-RETURN p {.*} AS policy, score
+RETURN ${POLICY} AS policy, score
 ORDER BY score DESC, policy.name
 LIMIT $k`;
 
@@ -284,11 +294,6 @@ RETURN label, count(*) AS count ORDER BY label`;
 
 export const REL_COUNTS = `
 MATCH ()-[r]->() RETURN type(r) AS type, count(*) AS count ORDER BY type`;
-
-export const SESSION_CHANGES = `
-MATCH (s:AgentSession {id: $session_id})-[:PRODUCED]->(d:Decision)
-OPTIONAL MATCH (d)-[r]-(m)
-RETURN collect(DISTINCT s) + collect(DISTINCT d) + collect(DISTINCT m) AS nodes, collect(DISTINCT r) AS relationships`;
 
 // ---------- writes (record_decision); writer server only ----------
 
@@ -381,8 +386,6 @@ export const DECISION_EVIDENCE = `
 MATCH (d:Decision {id: $id})
 OPTIONAL MATCH (d)-[r]-(m)
 RETURN d, collect(DISTINCT m)[0..40] AS neighbours, collect(DISTINCT r)[0..60] AS rels`;
-
-export const PUSH_SCOPE = `MATCH p = (d:Decision {id: $id})-[*0..1]-() RETURN p`;
 
 // ---------- graph payloads for specific tools ----------
 

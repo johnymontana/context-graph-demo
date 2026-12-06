@@ -30,7 +30,10 @@ export default async function setup(project: TestProject) {
   const common = ["--auth", "relate:test", "--preview", "hybrid-search,ontology", "--database", join(dir, "graph")];
   procs.push(spawn("relate", ["serve", "--http", String(writer), ...common], { stdio: "ignore" }));
   await waitUp(`http://127.0.0.1:${writer}/`);
-  procs.push(spawn("relate", ["serve", "--read-only=live", "--http", String(ro), ...common], { stdio: "ignore" }));
+  // The same limits bin/rq gives the sandbox's read-only server (model-written Cypher).
+  const roLimits = ["--query-timeout-secs", "20", "--query-timeout-max-secs", "20", "--max-traversal-depth", "20",
+    "--expression-memory-limit", "64mb"];
+  procs.push(spawn("relate", ["serve", "--read-only=live", "--http", String(ro), ...roLimits, ...common], { stdio: "ignore" }));
   await waitUp(`http://127.0.0.1:${ro}/`);
   project.provide("relate", { writer: `http://127.0.0.1:${writer}`, readOnly: `http://127.0.0.1:${ro}` });
   return async () => {

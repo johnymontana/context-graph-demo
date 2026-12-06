@@ -26,7 +26,7 @@ Load the matching skill for structured scenarios: `credit-decision`, `fraud-inve
 - `find_money_cycles`: transaction chains of 2–4 hops that return to the same account (GQL `TRAIL`). Use it in fraud investigations, for the account under review or `scope: "all"`.
 - `trace_connection_to_frozen`: the shortest ownership/transaction chain from a customer, organization or account to frozen accounts (GQL `ANY SHORTEST`); the path is highlighted in the graph.
 
-These see the live graph, including this session's records, unlike the precomputed analytics below.
+These run over the accounts, transactions and ownership links when you call them, unlike the analytics above, which were precomputed at build time. Recorded decisions don't change their results: sessions add decisions, never accounts or transactions.
 
 ## Custom queries
 

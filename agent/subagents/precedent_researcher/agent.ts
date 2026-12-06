@@ -1,5 +1,6 @@
 import { defineAgent } from "eve";
 import { openai } from "eve/models/openai";
+import { overResearcherCap } from "../../lib/cost";
 
 export default defineAgent({
   description:
@@ -11,4 +12,11 @@ export default defineAgent({
   // Stream OpenAI reasoning summaries as reasoning parts, shown in the UI's "Analyst's thinking".
   modelOptions: { providerOptions: { openai: { reasoningSummary: "auto" } } },
   defaultTools: false,
+  limits: {
+    // Its own, smaller cap (a quarter of the session's by default; lib/cost.ts), so the up to four
+    // researchers one research_precedents_parallel call starts can't spend several session caps.
+    // Its usage also counts toward the parent session's cap. hooks/cost-cap.ts ends the researcher
+    // instead of showing a budget prompt.
+    sessionUsage: ({ total }) => overResearcherCap(total),
+  },
 });

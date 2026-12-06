@@ -22,9 +22,12 @@ export default defineTool({
       return { queries: relate.queries, result: { policies: rows.map((r) => r.policy) } };
     }
     const embedding = await embed(query, ctx.abortSignal);
+    // With a category, rank every policy (there are a few dozen at most) and filter afterwards, so the
+    // top 5 of that category aren't lost to better matches in other categories.
+    const k = category ? 100 : 5;
     const [sem, lex] = await relate.batch(WRITER_PORT, [
-      { statement: Q.POLICIES_SEMANTIC, parameters: { k: 5, embedding } },
-      { statement: Q.POLICIES_FULLTEXT, parameters: { k: 5, text: fuzzyQuery(query, false) || query } },
+      { statement: Q.POLICIES_SEMANTIC, parameters: { k, embedding } },
+      { statement: Q.POLICIES_FULLTEXT, parameters: { k, text: fuzzyQuery(query, false) || query } },
     ]);
     const scored = new Map<string, { policy: Record<string, unknown>; fused: number; semantic?: number; lexical?: number }>();
     sem.rows.forEach((r, i) => {

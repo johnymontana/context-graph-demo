@@ -47,18 +47,24 @@ export class RelateError extends Error {
 
 type RawResponse = { status: number; body: any };
 
+export type ExecOptions = {
+  /** Run the statements in one managed transaction: all commit, or none (stops at the first failure). */
+  transaction?: boolean;
+};
+
 export interface Transport {
-  exec(port: Port, statements: Statement[]): Promise<{ responses: RawResponse[]; timing: BatchTiming }>;
+  exec(port: Port, statements: Statement[], opts?: ExecOptions): Promise<{ responses: RawResponse[]; timing: BatchTiming }>;
 }
 
 type Sandbox = Pick<RuntimeSandboxSession, "run">;
 
 export function sandboxTransport(sandbox: Sandbox): Transport {
   return {
-    async exec(port, statements) {
+    async exec(port, statements, opts = {}) {
       const t0 = performance.now();
       const payload = statements.map((s) => JSON.stringify({ statement: s.statement, parameters: s.parameters ?? {} }));
-      const res = await sandbox.run({ command: `bash bin/rq ${port}`, env: { RQ_PAYLOAD: payload.join("\n") } });
+      const env: Record<string, string> = { RQ_PAYLOAD: payload.join("\n"), ...(opts.transaction ? { RQ_TX: "1" } : {}) };
+      const res = await sandbox.run({ command: `bash bin/rq ${port}`, env });
       const roundTripMs = Math.round(performance.now() - t0);
       if (res.exitCode !== 0) {
         throw new RelateError(`Relate is unavailable (rq exit ${res.exitCode}): ${(res.stderr || res.stdout).slice(0, 500)}`,
@@ -96,17 +102,35 @@ export function parseRq(stdout: string): RawResponse[] {
 export function httpTransport(opts: { writerUrl: string; readOnlyUrl?: string; auth?: string }): Transport {
   const auth = "Basic " + Buffer.from(opts.auth ?? "relate:relate").toString("base64");
   return {
-    async exec(port, statements) {
+    async exec(port, statements, execOpts = {}) {
       const base = port === READ_ONLY_PORT ? (opts.readOnlyUrl ?? opts.writerUrl) : opts.writerUrl;
+      const url = `${base}/db/neo4j/query/v2`;
+      const headers = { "Content-Type": "application/json", Accept: "application/json", Authorization: auth };
       const t0 = performance.now();
       const responses: RawResponse[] = [];
+      // Same protocol as bin/rq with RQ_TX=1: the first statement opens the transaction.
+      let tx: string | undefined;
       for (const s of statements) {
-        const r = await fetch(`${base}/db/neo4j/query/v2`, {
+        const target = execOpts.transaction ? `${url}/tx${tx ? `/${tx}` : ""}` : url;
+        const r = await fetch(target, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: auth },
+          headers,
           body: JSON.stringify({ statement: s.statement, parameters: s.parameters ?? {} }),
         });
-        responses.push({ status: r.status, body: await r.json().catch(() => ({})) });
+        const body: any = await r.json().catch(() => ({}));
+        responses.push({ status: r.status, body });
+        if (!execOpts.transaction) continue;
+        if (r.status >= 400 || body?.errors?.length) {
+          if (tx) await fetch(`${url}/tx/${tx}`, { method: "DELETE", headers }).catch(() => undefined);
+          tx = undefined;
+          break;
+        }
+        tx ??= body?.transaction?.id;
+        if (!tx) throw new RelateError("no transaction id in the Query API response", "unavailable");
+      }
+      if (tx) {
+        const r = await fetch(`${url}/tx/${tx}/commit`, { method: "POST", headers });
+        if (r.status >= 300) throw new RelateError(`commit failed (HTTP ${r.status}): ${(await r.text()).slice(0, 400)}`, "commit_failed");
       }
       return { responses, timing: { roundTripMs: Math.round(performance.now() - t0), serverStarted: false, serverStartMs: 0 } };
     },
@@ -134,7 +158,7 @@ function toResult(r: RawResponse): QueryResult {
   };
 }
 
-export type BatchOptions = {
+export type BatchOptions = ExecOptions & {
   /** Run reads as PROFILE (the default) so the query log carries the executed plan; writes never are. */
   profile?: boolean;
 };
@@ -145,32 +169,30 @@ export class Relate {
   readonly queries: QueryLogEntry[] = [];
   constructor(private readonly transport: Transport) {}
 
-  /** Runs statements in order on one server; stops at the first failure. Retries once if retryable. */
+  /** Runs statements in order on one server; stops at the first failure. Retries once if retryable.
+   * With `transaction`, the statements commit together or not at all. */
   async batch(port: Port, statements: Statement[], opts: BatchOptions = {}): Promise<QueryResult[]> {
     const profiled = statements.map((s) => (opts.profile ?? true) && profilable(s.statement));
     const sent = statements.map((s, i) => (profiled[i] ? { ...s, statement: `PROFILE ${s.statement}` } : s));
     for (let attempt = 0; ; attempt++) {
       try {
-        const { responses, timing } = await this.transport.exec(port, sent);
+        const { responses, timing } = await this.transport.exec(port, sent, { transaction: opts.transaction });
         this.lastTiming = timing;
+        const results: QueryResult[] = [];
+        for (let i = 0; i < Math.min(responses.length, statements.length); i++) {
+          try {
+            const res = toResult(responses[i]);
+            results.push(res);
+            this.log(port, statements[i], profiled[i], timing, statements.length, { res });
+          } catch (e) {
+            this.log(port, statements[i], profiled[i], timing, statements.length, { error: e });
+            throw e;
+          }
+        }
         if (responses.length !== statements.length) {
           // rq stops on a curl failure; treat missing responses as a transient failure.
           throw new RelateError(`expected ${statements.length} responses, got ${responses.length}`, "unavailable", true);
         }
-        const results: QueryResult[] = [];
-        let failure: unknown;
-        responses.forEach((r, i) => {
-          if (failure) return;
-          try {
-            const res = toResult(r);
-            results.push(res);
-            this.log(port, statements[i], profiled[i], timing, statements.length, { res });
-          } catch (e) {
-            failure = e;
-            this.log(port, statements[i], profiled[i], timing, statements.length, { error: e });
-          }
-        });
-        if (failure) throw failure;
         return results;
       } catch (e) {
         if (attempt === 0 && e instanceof RelateError && e.retryable && port === READ_ONLY_PORT) continue;

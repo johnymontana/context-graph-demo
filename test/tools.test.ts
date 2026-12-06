@@ -17,6 +17,7 @@ import searchCustomer from "../agent/tools/search_customer";
 import findMoneyCycles from "../agent/tools/find_money_cycles";
 import traceFrozen from "../agent/tools/trace_connection_to_frozen";
 import type { GraphData } from "../agent/lib/graph";
+import { decisionIdFor, recordDecision as recordDecisionLib } from "../agent/lib/record";
 
 const noEmbeddings = (v: unknown) => expect(JSON.stringify(v)).not.toMatch(/_embedding/);
 
@@ -97,6 +98,33 @@ describe("decisions and GDS results", () => {
     expectGraph(out.graph, 2);
   });
 
+  it("get_causal_chain draws only the direction and depth it answers", async () => {
+    const middle = (await one<{ id: string }>(
+      "MATCH ()-[:CAUSED|INFLUENCED]->(d:Decision)-[:CAUSED|INFLUENCED]->() RETURN DISTINCT d.id AS id ORDER BY id LIMIT 1",
+    )).id;
+    const ids = (g: GraphData) => g.nodes.map((n) => n.properties.id).filter((id) => id !== middle).sort();
+    for (const direction of ["causes", "effects"] as const) {
+      const out = await call(causalChain, { decision_id: middle, direction, depth: 1 });
+      const answered = out.result[direction].map((d: any) => d.id).sort();
+      expect(answered.length).toBeGreaterThan(0);
+      expect(ids(out.graph)).toEqual(answered);
+      expect(out.result[direction === "causes" ? "effects" : "causes"]).toEqual([]);
+    }
+  });
+
+  it("tools that run Cypher hand their statements to the query inspector", async () => {
+    const outs = await Promise.all([
+      call(customerDecisions, { customer_id: personId }),
+      call(causalChain, { decision_id: decisionId }),
+      call(findSimilar, { decision_id: decisionId }),
+      call(explainAnalytics, {}),
+    ]);
+    for (const out of outs) {
+      expect(out.queries.length).toBeGreaterThan(0);
+      expect(JSON.stringify(modelSees(getDecision, out))).not.toMatch(/"queries"/);
+    }
+  });
+
   it("find_decision_community", async () => {
     const out = await call(findCommunity, { decision_id: decisionId, example_count: 3 });
     expect(out.result.community_decision_count).toBeGreaterThan(0);
@@ -150,6 +178,17 @@ describe("policies, schema, provenance", () => {
     const q = await call(getPolicy, { query: "trading position limit" });
     expect(q.result.policies.length).toBeGreaterThan(0);
     noEmbeddings(modelSees(getPolicy, q));
+    // Nothing that leaves the tool (UI included) carries the 1,536-float description embedding.
+    noEmbeddings(all.result);
+    noEmbeddings(q.result);
+    expect(q.result.policies[0].policy).toMatchObject({ id: expect.any(String), description: expect.any(String) });
+  });
+
+  it("get_policy filters by category before taking the top 5", async () => {
+    // A credit query ranks credit policies first; the support policies must still come back.
+    const out = await call(getPolicy, { query: "credit limit increase", category: "support" });
+    expect(out.result.policies.length).toBeGreaterThan(0);
+    for (const p of out.result.policies) expect(p.policy.category).toBe("support");
   });
 
   it("get_schema returns the Ontology Graph Spec document from Relate, and live counts", async () => {
@@ -241,6 +280,69 @@ describe("execute_cypher (safe text-to-Cypher)", () => {
     noEmbeddings(modelSees(executeCypher, out));
     noEmbeddings(out.graph);
   });
+
+  it("strips embeddings from what the UI gets, too", async () => {
+    const out = await call(executeCypher, { cypher: "MATCH (d:Decision) RETURN d, d.reasoning_embedding AS v LIMIT 50" });
+    expect(out.result.rows).toHaveLength(50);
+    noEmbeddings(out.result);
+    expect(out.result.rows[0].v).toMatch(/^\[vector: \d+ floats\]$/);
+    expect(out.result.rows[0].d.properties.id).toEqual(expect.any(String));
+    expect(JSON.stringify(out).length).toBeLessThan(400_000);
+  });
+
+  it("caps rows on the server: an unbounded MATCH returns ROW_CAP rows, marked truncated", async () => {
+    const out = await call(executeCypher, { cypher: "MATCH (n) RETURN n" });
+    expect(out.result).toMatchObject({ status: "ok", row_count: 50, truncated: true });
+    const ran = out.queries[out.queries.length - 1];
+    expect(ran.statement).toMatch(/^CALL \(\) \{\nMATCH \(n\) RETURN n\n\} RETURN \* LIMIT 51$/);
+    expect(ran.rows).toBe(51);
+    const exact = await call(executeCypher, { cypher: "MATCH (d:Decision) RETURN d.id AS id ORDER BY id LIMIT 50" });
+    expect(exact.result).toMatchObject({ status: "ok", row_count: 50, truncated: false });
+  });
+
+  it("the row cap keeps ORDER BY, UNION and limited cartesian products working", async () => {
+    const ordered = await call(executeCypher, {
+      cypher: "MATCH (d:Decision) RETURN d.id AS id, d.confidence_score AS s ORDER BY s DESC, id LIMIT 200",
+    });
+    const s = ordered.result.rows.map((r: any) => r.s);
+    expect(s).toHaveLength(50);
+    expect([...s].sort((a, b) => b - a)).toEqual(s);
+    const union = await call(executeCypher, {
+      cypher: "MATCH (p:Person) RETURN p.name AS name LIMIT 2 UNION MATCH (o:Organization) RETURN o.name AS name LIMIT 2",
+    });
+    expect(union.result.rows).toHaveLength(4);
+    const cartesian = await call(executeCypher, {
+      cypher: "MATCH (a:Decision), (b:Decision) RETURN a.reasoning_embedding AS x, b.reasoning_embedding AS y LIMIT 100000",
+      accept_warnings: true,
+    });
+    expect(cartesian.result).toMatchObject({ status: "ok", row_count: 50, truncated: true });
+    expect(JSON.stringify(cartesian).length).toBeLessThan(200_000);
+  });
+
+  it("runs a statement with unnamed columns as written (a subquery needs named columns)", async () => {
+    const out = await call(executeCypher, { cypher: "MATCH (d:Decision) RETURN d.category, count(*) ORDER BY d.category" });
+    expect(out.result).toMatchObject({ status: "ok", row_count: 6, truncated: false });
+    expect(Object.keys(out.result.rows[0])).toEqual(["d.category", "count(*)"]);
+    expect(out.queries.every((q: any) => !q.error)).toBe(true);
+    expect(out.queries[out.queries.length - 1].statement).not.toMatch(/CALL \(\)/);
+  });
+
+  it("runs statements that can't be wrapped as written", async () => {
+    const out = await call(executeCypher, { cypher: "CALL db.labels() YIELD label RETURN label" });
+    expect(out.result.status).toBe("ok");
+    const standalone = await call(executeCypher, { cypher: "CALL db.labels()" });
+    expect(standalone.result.status).toBe("ok");
+    expect(standalone.result.rows.length).toBeGreaterThan(5);
+  });
+
+  it("reads // inside strings as text and comments as word breaks", async () => {
+    const url = await call(executeCypher, {
+      cypher: "MATCH (p:Person) WHERE p.email <> 'http://example.com' RETURN p.name AS name LIMIT 1 // done",
+    });
+    expect(url.result.status).toBe("ok");
+    const hidden = await call(executeCypher, { cypher: "MATCH (n:Person) DETACH/**/DELETE n" });
+    expect(hidden.result.status).toBe("rejected");
+  });
 });
 
 describe("record_decision", () => {
@@ -278,9 +380,11 @@ describe("record_decision", () => {
     expect(d).toMatchObject({ approx: true, dims: 128, cited: 2 });
     expect(d.community).not.toBeNull();
 
-    // Same tool call replayed (crash recovery): no second decision.
+    // Same tool call replayed (crash recovery): no second decision, and the structure step is redone.
     const again = await call(recordDecision, input, rec);
-    expect(again.result).toMatchObject({ decision_id: id, status: "already_recorded" });
+    expect(again.result).toMatchObject({ decision_id: id, status: "already_recorded", structure: { embedding: true } });
+    const count = await one<{ n: number }>("MATCH (d:Decision {id: $id}) RETURN count(d) AS n", { id });
+    expect(count.n).toBe(1);
 
     // The new decision takes part in structural similarity right away.
     const sim = await call(findSimilar, { decision_id: id });
@@ -288,6 +392,41 @@ describe("record_decision", () => {
 
     // Not available to subagents; needs approval.
     expect((recordDecision as any).approval).toBeDefined();
+  });
+
+  it("writes the decision and its evidence in one transaction: a failure leaves nothing behind", async () => {
+    const r = relate();
+    const probe = (id: string) => ({ statement: "CREATE (:TxProbe {id: $id}) RETURN $id AS id", parameters: { id } });
+    await expect(r.batch(7401 as any, [probe("a"), { statement: "RETURN 1 / 0 AS boom" }, probe("b")], { transaction: true }))
+      .rejects.toThrow(/zero/);
+    expect((await one<{ n: number }>("MATCH (p:TxProbe) RETURN count(p) AS n")).n).toBe(0);
+    await r.batch(7401 as any, [probe("c"), probe("d")], { transaction: true });
+    expect((await one<{ ids: string[] }>("MATCH (p:TxProbe) RETURN collect(p.id) AS ids")).ids.sort()).toEqual(["c", "d"]);
+    await relate().write("MATCH (p:TxProbe) DETACH DELETE p");
+  });
+
+  it("a record that fails midway can be replayed: nothing was half-written", async () => {
+    const input = {
+      decision_type: "review",
+      category: "credit",
+      reasoning: "Review requested: the customer's file needs a second look before any change to limits.",
+      customer_id: personId,
+      risk_factors: [],
+      precedent_ids: [],
+      policy_ids: [],
+      confidence_score: 0.5,
+      requires_escalation: false,
+    };
+    const run = { sessionId: "session-record-2", callId: `call-tx-${Date.now()}` };
+    // A retrieval with an unparseable timestamp: RECORD_TOOL_CALLS, the batch's last statement, fails on it.
+    const bad = [{ id: "bad", name: "find_precedents", input_hash: "x", at: "not a date", decision_ids: [] }];
+    await expect(recordDecisionLib(relate(), input, { ...run, retrievals: bad as any })).rejects.toThrow();
+    const id = decisionIdFor(run.callId);
+    expect((await one<{ n: number }>("MATCH (d:Decision {id: $id}) RETURN count(d) AS n", { id })).n).toBe(0);
+    expect((await one<{ n: number }>("MATCH (s:AgentSession {id: 'session-record-2'}) RETURN count(s) AS n")).n).toBe(0);
+    // Replaying the call records it in full instead of reporting a half-written decision as done.
+    const retry = await recordDecisionLib(relate(), input, { ...run, retrievals: [] });
+    expect(retry).toMatchObject({ decision_id: id, status: "recorded", linked: { subjects: 1 } });
   });
 });
 
@@ -308,6 +447,16 @@ describe("live graph patterns", () => {
     expect(out.highlight.length).toBeGreaterThan(0);
     expectGraph(out.graph, 3);
     expect(JSON.stringify(modelSees(findMoneyCycles, out))).not.toMatch(/elementId|PROFILE/);
+  });
+
+  it("find_money_cycles for one account reports that account's transactions, not the whole graph's", async () => {
+    const progress: any[] = [];
+    const out = await call(findMoneyCycles, { account: accountNumber }, ctx(), progress);
+    const all = await one<{ n: number }>("MATCH (t:Transaction) RETURN count(t) AS n");
+    expect(out.result.account_transactions).toBeGreaterThan(0);
+    expect(out.result.account_transactions).toBeLessThan(all.n);
+    expect(out.result.transactions_scanned).toBeUndefined();
+    expect(progress[0].progress.phase).toMatch(new RegExp(`of ${accountNumber}`));
   });
 
   it("trace_connection_to_frozen finds shortest paths with ANY SHORTEST", async () => {

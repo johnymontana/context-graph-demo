@@ -27,7 +27,7 @@ rm -rf "$tmp"
 relate --version | head -1
 `;
 
-// DefaultSandbox: Vercel Sandbox on Vercel, Docker for local `eve dev` (S1 measured both).
+// DefaultSandbox: Vercel Sandbox on Vercel, Docker for local `eve dev`; the same workspace runs on both.
 export const environment = DefaultSandbox.environment({
   vercel: { resources: { vcpus: 2 } },
   idleTimeoutMs: 5 * 60 * 1000,
@@ -47,7 +47,8 @@ export default defineSandbox(async () => {
   const sandbox = await environment.open({ networkPolicy: "deny-all" });
   // Warm both Relate servers at session open (safe to repeat: rq is a no-op when they're up),
   // so the first tool call doesn't pay ~1 s of server start.
-  const warm = await sandbox.run({ command: "bash bin/rq 7401 & bash bin/rq 7402 & wait" });
+  // `wait PID` returns that job's exit status (a bare `wait` always returns 0).
+  const warm = await sandbox.run({ command: "bash bin/rq 7401 & a=$!; bash bin/rq 7402 & b=$!; wait $a && wait $b" });
   if (warm.exitCode !== 0) throw new Error(`Relate warm-up failed: ${warm.stderr || warm.stdout}`);
   return sandbox;
 });
