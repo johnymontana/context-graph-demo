@@ -15,7 +15,7 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useEveAgent, type EveMessage, type EveMessagePart, type EveToolPart } from "eve/react";
-import { activity, callPreview, openInteractions, usage } from "eve/events";
+import { activity, callPreview, openInteractions, session as sessionOf, usage } from "eve/events";
 import type { ConversationAgentSession } from "eve/client";
 import type { Decision, GraphData, GraphNode } from "@/lib/api";
 import type { QueryLogEntry } from "../../../agent/lib/inspect";
@@ -189,10 +189,26 @@ export function ChatInterface({
   }, [resuming, syncUrl]);
 
   const open = useMemo(() => openInteractions(agent.view).filter((i) => i.answer === undefined), [agent.view]);
-  // The session's cost limit tripped: eve asks whether to continue. The demo never offers that.
-  const budgetReached = open.some((i) => i.request.kind === "budget");
+  // The session's cost limit tripped: eve asks whether to continue. The demo never offers that (accepting
+  // would start a new usage window); the agent's cost-cap hook also ends the session if it gets past.
+  // A budget prompt with an `origin` comes from a precedent researcher (subagent) hitting its own cap:
+  // decline it so the parent carries on without that researcher.
+  const fromChild = (i: (typeof open)[number]) => !!(i as { origin?: unknown }).origin;
+  // A demo session only ends at the cost cap (agent/hooks/cost-cap.ts) or a timeout.
+  const capEnded = sessionOf(agent.view).status === "ended";
+  const budgetReached = capEnded || open.some((i) => i.request.kind === "budget" && !fromChild(i));
   const looseInteractions = open.filter((i) => !i.call && i.request.kind !== "sign-in" && i.request.kind !== "budget");
   const answer = useCallback((interactionId: string, optionId: string) => void agentRef.current.respond([{ interactionId, optionId }]), []);
+  const declined = useRef(new Set<string>());
+  useEffect(() => {
+    for (const i of open) {
+      if (i.request.kind !== "budget" || !fromChild(i) || declined.current.has(i.interactionId)) continue;
+      const deny = i.request.options?.find((o) => o.id === "deny");
+      if (!deny) continue;
+      declined.current.add(i.interactionId);
+      answer(i.interactionId, deny.id);
+    }
+  }, [open, answer]);
 
   // Entities for clickable names: every node any tool in this conversation returned. Rebuilt only
   // when that set of nodes changes, not on every streamed token.
@@ -326,7 +342,7 @@ function StatusStrip({ view, busy, budgetReached }: { view: ReturnType<typeof us
 
 function friendlyError(error: unknown): string {
   const msg = error instanceof Error ? error.message : String(error);
-  if (/budget|usage limit|sessionUsage/i.test(msg)) return "This conversation reached its demo budget. Start a new conversation to continue.";
+  if (/budget|usage limit|sessionUsage|cost-cap|SessionNotActive|409/i.test(msg)) return "This conversation reached its demo budget. Start a new conversation to continue.";
   if (/401|403|bot/i.test(msg)) return "The request was blocked. Reload the page and try again.";
   if (/429/.test(msg)) return "Too many requests right now. Please wait a moment and try again.";
   return msg;
