@@ -1,4 +1,6 @@
 // Shapes Relate Query API results for the UI (NVL graph payload) and for the model (slim rows).
+import type { QueryLogEntry } from "./inspect";
+
 // The payload matches the web app's GraphData type: {nodes: [{id, labels, properties}],
 // relationships: [{id, type, startNodeId, endNodeId, properties}]}.
 
@@ -108,10 +110,17 @@ export function slimForModel(value: unknown, depth = 0): unknown {
   return value;
 }
 
-export type ToolOutput<T> = { result: T; graph?: GraphData };
+export type ToolOutput<T> = {
+  result: T;
+  graph?: GraphData;
+  /** Statements the call ran, with plans and timings: UI-only (query inspector), never sent to the model. */
+  queries?: QueryLogEntry[];
+  /** Element ids (nodes and relationships) the UI should emphasise, e.g. a path. UI-only. */
+  highlight?: string[];
+};
 
 /** toModelOutput for every graph tool: the model gets `result` (slimmed), never the graph payload. */
-export function modelView<T>(output: ToolOutput<T>) {
+export function modelView(output: Partial<ToolOutput<unknown>> & { progress?: unknown }) {
   const value = slimForModel(output.result) as Record<string, unknown> | unknown;
   const shown = output.graph ? { graph: `${output.graph.nodes.length} nodes shown in the UI graph panel` } : {};
   return { type: "json" as const, value: { result: value, ...shown } as any };

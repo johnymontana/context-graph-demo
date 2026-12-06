@@ -10,9 +10,9 @@
   "scripts": {
     "dev": "eve dev",
     "dev:all": "vercel dev --local",
-    "dev:web": "cd apps/web && EVE_DEV_URL=${EVE_DEV_URL:-http://127.0.0.1:2000} node ../../node_modules/next/dist/bin/next dev",
+    "dev:web": "node scripts/copy-wasm.mjs && cd apps/web && EVE_DEV_URL=${EVE_DEV_URL:-http://127.0.0.1:2000} node ../../node_modules/next/dist/bin/next dev",
     "build": "eve build",
-    "build:web": "cd apps/web && node ../../node_modules/next/dist/bin/next build",
+    "build:web": "node scripts/copy-wasm.mjs && cd apps/web && node ../../node_modules/next/dist/bin/next build",
     "eval": "eve eval",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",

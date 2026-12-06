@@ -1,5 +1,6 @@
-// Client-side helpers for the explorer API (app/api/*), served from the same snapshot the agent uses.
-// The chat itself talks to the eve agent through useEveAgent, not through this module.
+// Explorer lookups over the same snapshot the agent uses, answered by Relate (WASM) in a browser
+// worker. The chat itself talks to the eve agent through useEveAgent, not through this module.
+import { call } from "./graph-engine";
 
 // Types
 export interface GraphNode {
@@ -93,37 +94,33 @@ export interface GraphSchema {
 }
 
 
-async function json<T>(res: Response): Promise<T> {
-  if (!res.ok) throw new Error(`${res.url}: HTTP ${res.status}`);
-  return res.json() as Promise<T>;
-}
-
+// All explorer lookups run in the browser (workers/graph.worker.ts): no server round trip.
 export async function getSampleGraph(): Promise<GraphData> {
-  return json(await fetch("/api/graph/sample"));
+  return call("sample", { limit: 12 });
 }
 
 export async function getGraphSchema(): Promise<GraphSchema> {
-  return json(await fetch("/api/graph/schema"));
+  return call("schema");
 }
 
 export async function expandNode(nodeId: string, limit = 40): Promise<GraphData> {
-  return json(await fetch(`/api/graph/expand?id=${encodeURIComponent(nodeId)}&limit=${limit}`));
+  return call("expand", { id: nodeId, limit });
 }
 
 export async function getRelationshipsBetween(nodeIds: string[]): Promise<GraphRelationship[]> {
-  const res = await fetch("/api/graph/relationships", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ids: nodeIds }),
-  });
-  return (await json<{ relationships: GraphRelationship[] }>(res)).relationships;
+  return call("relationshipsBetween", { ids: nodeIds });
 }
 
 export async function getDecisionTrace(
   decisionId: string,
   depth = 2,
 ): Promise<{ similar: SimilarDecision[]; causal: CausalChain }> {
-  return json(await fetch(`/api/decisions/${encodeURIComponent(decisionId)}/trace?depth=${depth}`));
+  return call("trace", { id: decisionId, depth });
+}
+
+export type StructuralMatch = { id: string; decision_type: string; category: string; summary?: string; score: number };
+export async function getStructuralLookalikes(decisionId: string, k = 6) {
+  return call<{ rows: StructuralMatch[]; inspect: import("../../../agent/lib/inspect").QueryLogEntry }>("similarByStructure", { id: decisionId, k });
 }
 
 // Convert schema to GraphData for visualization

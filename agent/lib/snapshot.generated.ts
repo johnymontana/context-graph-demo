@@ -28,7 +28,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "AccountCommunity": {
    "description": "Leiden community of accounts that share transactions, with flag-rate statistics.",
-   "count": 11,
+   "count": 10,
    "properties": {
     "account_count": "INTEGER NOT NULL",
     "account_types": "LIST<STRING NOT NULL> NOT NULL",
@@ -42,14 +42,14 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "Alert": {
    "description": "A fraud or compliance alert.",
-   "count": 80,
+   "count": 83,
    "properties": {
     "alert_number": "STRING NOT NULL",
     "alert_type": "STRING NOT NULL",
     "created_at": "ZONED DATETIME NOT NULL",
     "description": "STRING NOT NULL",
     "id": "STRING NOT NULL",
-    "resolved_at": "STRING NOT NULL",
+    "resolved_at": "STRING NOT NULL | ZONED DATETIME NOT NULL",
     "risk_score": "FLOAT NOT NULL",
     "severity": "STRING NOT NULL",
     "source_system": "STRING NOT NULL",
@@ -59,7 +59,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "Decision": {
    "description": "A recorded decision with its reasoning (decision trace). fast_rp_embedding = GDS FastRP structural embedding (128-d); reasoning_embedding = OpenAI text embedding (1536-d); community_id = Leiden community; pagerank = influence in the decision graph. approximate=true marks agent-made values not yet recomputed by GDS.",
-   "count": 600,
+   "count": 603,
    "properties": {
     "category": "STRING NOT NULL",
     "community_id": "INTEGER NOT NULL",
@@ -80,7 +80,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "DecisionCommunity": {
    "description": "Leiden community of decisions that share factors, with category mix and rejection rate.",
-   "count": 102,
+   "count": 101,
    "properties": {
     "categories": "LIST<STRING NOT NULL> NOT NULL",
     "decision_count": "INTEGER NOT NULL",
@@ -181,7 +181,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "Transaction": {
    "description": "A money movement between accounts (FROM_ACCOUNT / TO_ACCOUNT). status may be 'flagged'.",
-   "count": 2000,
+   "count": 2014,
    "properties": {
     "amount": "FLOAT NOT NULL",
     "channel": "STRING NOT NULL",
@@ -201,7 +201,7 @@ export const ONTOLOGY: Record<string, any> = {
  "relationships": {
   "ABOUT": {
    "description": "Decision -> Person/Account/Transaction/Organization it concerns.",
-   "count": 867,
+   "count": 880,
    "patterns": [
     "(:Decision)-[:ABOUT]->(:Account)",
     "(:Decision)-[:ABOUT]->(:Organization)",
@@ -211,7 +211,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "APPLIED_POLICY": {
    "description": "Decision -> Policy applied.",
-   "count": 323,
+   "count": 326,
    "patterns": [
     "(:Decision)-[:APPLIED_POLICY]->(:Policy)"
    ],
@@ -219,7 +219,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "ASSIGNED_TO": {
    "description": "",
-   "count": 123,
+   "count": 126,
    "patterns": [
     "(:Alert)-[:ASSIGNED_TO]->(:Employee)",
     "(:SupportTicket)-[:ASSIGNED_TO]->(:Employee)"
@@ -236,7 +236,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "BELONGS_TO_DECISION_COMMUNITY": {
    "description": "Decision -> DecisionCommunity (Leiden).",
-   "count": 600,
+   "count": 603,
    "patterns": [
     "(:Decision)-[:BELONGS_TO_DECISION_COMMUNITY]->(:DecisionCommunity)"
    ],
@@ -263,7 +263,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "FROM_ACCOUNT": {
    "description": "",
-   "count": 2000,
+   "count": 2014,
    "patterns": [
     "(:Transaction)-[:FROM_ACCOUNT]->(:Account)"
    ],
@@ -271,7 +271,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "HAS_SIMILAR_FACTORS": {
    "description": "Decision -> Decision: GDS KNN over FastRP; fast_rp_cosine_similarity in [0,1].",
-   "count": 5025,
+   "count": 5124,
    "patterns": [
     "(:Decision)-[:HAS_SIMILAR_FACTORS]->(:Decision)"
    ],
@@ -292,7 +292,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "MADE_BY": {
    "description": "Decision -> Employee or AgentSession that made it.",
-   "count": 600,
+   "count": 603,
    "patterns": [
     "(:Decision)-[:MADE_BY]->(:Employee)"
    ],
@@ -327,7 +327,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "REGARDING": {
    "description": "",
-   "count": 97,
+   "count": 100,
    "patterns": [
     "(:Alert)-[:REGARDING]->(:Account)",
     "(:SupportTicket)-[:REGARDING]->(:Account)"
@@ -344,7 +344,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "RESOLVED_BY": {
    "description": "",
-   "count": 48,
+   "count": 51,
    "patterns": [
     "(:Alert)-[:RESOLVED_BY]->(:Decision)",
     "(:SupportTicket)-[:RESOLVED_BY]->(:Decision)"
@@ -353,7 +353,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "SHARES_HIGH_PERCENTAGE_OF_TRANSACTIONS_WITH": {
    "description": "Account -> Account: GDS Node Similarity; weighted_jaccard_similarity in [0,1].",
-   "count": 224,
+   "count": 216,
    "patterns": [
     "(:Account)-[:SHARES_HIGH_PERCENTAGE_OF_TRANSACTIONS_WITH]->(:Account)"
    ],
@@ -371,7 +371,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "TO_ACCOUNT": {
    "description": "",
-   "count": 2000,
+   "count": 2014,
    "patterns": [
     "(:Transaction)-[:TO_ACCOUNT]->(:Account)"
    ],
@@ -379,7 +379,7 @@ export const ONTOLOGY: Record<string, any> = {
   },
   "TRIGGERED_BY": {
    "description": "",
-   "count": 54,
+   "count": 57,
    "patterns": [
     "(:Alert)-[:TRIGGERED_BY]->(:Transaction)"
    ],
@@ -400,11 +400,11 @@ export const ONTOLOGY: Record<string, any> = {
 };
 
 export const MANIFEST: Record<string, any> = {
- "built_at": "2026-12-05T22:46:09.967423+00:00",
+ "built_at": "2026-12-06T19:20:49.547114+00:00",
  "relate_version": "v1.5.0",
  "neo4j_version": "2026.10.2",
  "gds_version": "2026.10.2",
- "gds_run_at": "2026-12-05T22:35:04.178558Z",
+ "gds_run_at": "2026-11-01T00:00:00Z",
  "gds_settings": {
   "concurrency": 1,
   "decision_projection": "Decision-Decision via causal/precedent links, shared entities, and accounts sharing a high share of transactions (undirected SHARES_FACTORS)",
@@ -447,14 +447,14 @@ export const MANIFEST: Record<string, any> = {
   "seed": 42
  },
  "gds_results": {
-  "account_communities": 11,
-  "decision_communities": 102,
-  "fastrp_nodes": 600,
+  "account_communities": 10,
+  "decision_communities": 101,
+  "fastrp_nodes": 603,
   "flagged_influence_accounts": 350,
   "isolated_decisions": 68,
-  "knn_cross_component_deleted": 161,
-  "knn_relationships": 5025,
-  "node_similarity_relationships": 224
+  "knn_cross_component_deleted": 121,
+  "knn_relationships": 5124,
+  "node_similarity_relationships": 216
  },
  "data_seed": 42,
  "data_anchor_date": "2026-11-01T00:00:00",
@@ -465,40 +465,40 @@ export const MANIFEST: Record<string, any> = {
  },
  "label_counts": {
   "Account": 350,
-  "AccountCommunity": 11,
-  "Alert": 80,
-  "Decision": 600,
-  "DecisionCommunity": 102,
+  "AccountCommunity": 10,
+  "Alert": 83,
+  "Decision": 603,
+  "DecisionCommunity": 101,
   "Employee": 30,
   "GraphBuild": 1,
   "Organization": 50,
   "Person": 200,
   "Policy": 15,
   "SupportTicket": 100,
-  "Transaction": 2000
+  "Transaction": 2014
  },
  "relationship_counts": {
-  "ABOUT": 867,
-  "APPLIED_POLICY": 323,
-  "ASSIGNED_TO": 123,
+  "ABOUT": 880,
+  "APPLIED_POLICY": 326,
+  "ASSIGNED_TO": 126,
   "BELONGS_TO_ACCOUNT_COMMUNITY": 350,
-  "BELONGS_TO_DECISION_COMMUNITY": 600,
+  "BELONGS_TO_DECISION_COMMUNITY": 603,
   "CAUSED": 47,
   "COUNTERPARTY": 400,
-  "FROM_ACCOUNT": 2000,
-  "HAS_SIMILAR_FACTORS": 5025,
+  "FROM_ACCOUNT": 2014,
+  "HAS_SIMILAR_FACTORS": 5124,
   "INFLUENCED": 59,
-  "MADE_BY": 600,
+  "MADE_BY": 603,
   "OWNS": 350,
   "OWNS_ACCOUNT": 52,
   "PRECEDENT_FOR": 28,
-  "REGARDING": 97,
+  "REGARDING": 100,
   "RELATED_TO": 9,
-  "RESOLVED_BY": 48,
-  "SHARES_HIGH_PERCENTAGE_OF_TRANSACTIONS_WITH": 224,
+  "RESOLVED_BY": 51,
+  "SHARES_HIGH_PERCENTAGE_OF_TRANSACTIONS_WITH": 216,
   "SUBMITTED_BY": 100,
-  "TO_ACCOUNT": 2000,
-  "TRIGGERED_BY": 54,
+  "TO_ACCOUNT": 2014,
+  "TRIGGERED_BY": 57,
   "WORKS_FOR": 146
  },
  "indexes": [
@@ -533,5 +533,6 @@ export const MANIFEST: Record<string, any> = {
    "state": "ONLINE"
   }
  ],
- "store_sha256": "731475134e5aea7a5af342ebb22117748ac43ca33172514a9343d37a0d3da7b8"
+ "content_sha256": "cc34f19d1ac6ac1024e1d19fafdac76d453b2749963e91caf817983e54525fca",
+ "store_sha256": "141101093f773ada2b7af57741aa3ce3b0d80b921f256ee8c44430c9cc35a165"
 };

@@ -40,7 +40,7 @@ export default defineTool({
       signal: ctx.abortSignal,
     });
     const graph = await relate.read(Q.DECISION_EVIDENCE, { id: result.decision_id });
-    return { result, graph: graphFrom(graph) };
+    return { queries: relate.queries, result, graph: graphFrom(graph) };
   },
   toModelOutput: modelView,
 });

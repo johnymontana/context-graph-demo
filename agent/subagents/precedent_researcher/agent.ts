@@ -8,5 +8,7 @@ export default defineAgent({
     "shortlist. Send the scenario, the category and any customer/account facts; it can't see the conversation.",
   model: openai(process.env.OPENAI_MODEL || "gpt-6-luna"),
   reasoning: "low",
+  // Stream OpenAI reasoning summaries as reasoning parts, shown in the UI's "Analyst's thinking".
+  modelOptions: { providerOptions: { openai: { reasoningSummary: "auto" } } },
   defaultTools: false,
 });

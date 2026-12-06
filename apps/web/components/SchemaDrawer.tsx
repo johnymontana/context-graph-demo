@@ -77,13 +77,13 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
                   <Heading size="md" mb={3}>
                     Overview
                   </Heading>
-                  <Text color="gray.600" mb={3}>
+                  <Text color="fg.muted" mb={3}>
                     Context Graph is an AI-powered decision tracing system
                     designed for financial institutions. It captures, stores,
                     and analyzes the reasoning behind every decision made by AI
                     agents and human operators.
                   </Text>
-                  <Text color="gray.600" mb={4}>
+                  <Text color="fg.muted" mb={4}>
                     The graph is built and analysed with Neo4j Graph Data
                     Science (FastRP, KNN, Leiden, PageRank), then served to the
                     agent by an embedded Relate database inside its sandbox, so
@@ -143,7 +143,7 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
                         </Text>
                         <Text
                           fontSize="sm"
-                          color="gray.600"
+                          color="fg.muted"
                           _dark={{ color: "gray.400" }}
                         >
                           The graph intelligence platform
@@ -237,7 +237,7 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
                       <Heading size="md" mb={3}>
                         How This Snapshot Was Built
                       </Heading>
-                      <VStack align="stretch" gap={1} fontSize="sm" color="gray.600">
+                      <VStack align="stretch" gap={1} fontSize="sm" color="fg.muted">
                         <Text>
                           Neo4j {String(manifest.neo4j_version)} · GDS{" "}
                           {String(manifest.gds_version)} · Relate{" "}
@@ -252,7 +252,7 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
                           Built {String(manifest.built_at).slice(0, 19).replace("T", " ")} UTC ·
                           store {String(manifest.store_sha256).slice(0, 12)}
                         </Text>
-                        <Text fontSize="xs" color="gray.500">
+                        <Text fontSize="xs" color="fg.muted">
                           Decisions the agent records are written to its own sandbox
                           copy; they get approximate (inductive) FastRP embeddings and
                           communities, marked ≈ in the graph.
@@ -268,7 +268,7 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
                   <Heading size="md" mb={3}>
                     Graph Schema
                   </Heading>
-                  <Text color="gray.600" mb={4}>
+                  <Text color="fg.muted" mb={4}>
                     The context graph contains the following entity types and
                     their relationships. This schema visualization shows how
                     data is connected in the knowledge graph.
@@ -288,7 +288,7 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
                         alignItems="center"
                         justifyContent="center"
                       >
-                        <Text color="gray.500">Loading schema...</Text>
+                        <Text color="fg.muted">Loading schema...</Text>
                       </Box>
                     ) : schemaData ? (
                       <ContextGraphView
@@ -303,7 +303,7 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
                         alignItems="center"
                         justifyContent="center"
                       >
-                        <Text color="gray.500">
+                        <Text color="fg.muted">
                           Failed to load schema. Please try again.
                         </Text>
                       </Box>
@@ -403,7 +403,7 @@ function FeatureItem({
       </Box>
       <Box>
         <Text fontWeight="medium">{title}</Text>
-        <Text fontSize="sm" color="gray.600">
+        <Text fontSize="sm" color="fg.muted">
           {description}
         </Text>
       </Box>
@@ -430,7 +430,7 @@ function EntityType({
       >
         {name}
       </Badge>
-      <Text fontSize="sm" color="gray.600">
+      <Text fontSize="sm" color="fg.muted">
         {description}
       </Text>
     </HStack>

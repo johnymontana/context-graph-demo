@@ -15,6 +15,8 @@ import {
 } from "@chakra-ui/react";
 import {
   getDecisionTrace,
+  getStructuralLookalikes,
+  type StructuralMatch,
   type Decision,
   type SimilarDecision,
   type CausalChain,
@@ -61,8 +63,10 @@ export function DecisionTracePanel({
   );
   const [causalChain, setCausalChain] = useState<CausalChain | null>(null);
   const [loading, setLoading] = useState(false);
+  const [lookalikes, setLookalikes] = useState<{ rows: StructuralMatch[]; ms?: number } | null>(null);
 
   useEffect(() => {
+    setLookalikes(null);
     if (!decision) {
       setSimilarDecisions([]);
       setCausalChain(null);
@@ -75,6 +79,10 @@ export function DecisionTracePanel({
         const trace = await getDecisionTrace(decision.id, 2);
         setSimilarDecisions(trace.similar);
         setCausalChain(trace.causal);
+        // Structural lookalikes by FastRP vector, searched live in the browser (exact top-k).
+        getStructuralLookalikes(decision.id, 5)
+          .then((r) => setLookalikes({ rows: r.rows ?? [], ms: r.inspect?.engineMs }))
+          .catch(() => setLookalikes(null));
       } catch (error) {
         console.error("Failed to fetch decision data:", error);
       } finally {
@@ -99,7 +107,7 @@ export function DecisionTracePanel({
       <Box p={4}>
         <VStack gap={4} align="stretch">
           <Heading size="sm">{listTitle}</Heading>
-          <Text fontSize="sm" color="gray.500">
+          <Text fontSize="sm" color="fg.muted">
             {listDescription}
           </Text>
 
@@ -121,7 +129,7 @@ export function DecisionTracePanel({
               ))}
             </VStack>
           ) : (
-            <Text color="gray.500" textAlign="center" py={4}>
+            <Text color="fg.muted" textAlign="center" py={4}>
               No decisions in graph yet.
             </Text>
           )}
@@ -167,12 +175,12 @@ export function DecisionTracePanel({
               {decision.status}
             </Badge>
           </HStack>
-          <Text fontSize="sm" color="gray.500">
+          <Text fontSize="sm" color="fg.muted">
             {decision.timestamp
               ? new Date(decision.timestamp).toLocaleString()
               : "Unknown date"}
           </Text>
-          <Text fontSize="xs" color="gray.400" mt={1}>
+          <Text fontSize="xs" color="fg.subtle" mt={1}>
             ID: {decision.id.slice(0, 8)}...
           </Text>
         </Box>
@@ -198,7 +206,7 @@ export function DecisionTracePanel({
         {/* Confidence */}
         <HStack gap={4}>
           <Box>
-            <Text fontSize="xs" color="gray.500" mb={1}>
+            <Text fontSize="xs" color="fg.muted" mb={1}>
               Confidence Score
             </Text>
             <Text fontWeight="medium">
@@ -242,7 +250,7 @@ export function DecisionTracePanel({
               {/* Causes */}
               {causalChain.causes && causalChain.causes.length > 0 && (
                 <Box>
-                  <Text fontSize="xs" color="gray.500" mb={1}>
+                  <Text fontSize="xs" color="fg.muted" mb={1}>
                     Caused by ({causalChain.causes.length})
                   </Text>
                   {causalChain.causes.map((cause) => (
@@ -259,7 +267,7 @@ export function DecisionTracePanel({
               {/* Effects */}
               {causalChain.effects && causalChain.effects.length > 0 && (
                 <Box>
-                  <Text fontSize="xs" color="gray.500" mb={1}>
+                  <Text fontSize="xs" color="fg.muted" mb={1}>
                     Led to ({causalChain.effects.length})
                   </Text>
                   {causalChain.effects.map((effect) => (
@@ -275,13 +283,13 @@ export function DecisionTracePanel({
 
               {(!causalChain.causes || causalChain.causes.length === 0) &&
                 (!causalChain.effects || causalChain.effects.length === 0) && (
-                  <Text fontSize="sm" color="gray.500">
+                  <Text fontSize="sm" color="fg.muted">
                     No causal relationships found.
                   </Text>
                 )}
             </VStack>
           ) : (
-            <Text fontSize="sm" color="gray.500">
+            <Text fontSize="sm" color="fg.muted">
               No causal chain data.
             </Text>
           )}
@@ -309,11 +317,38 @@ export function DecisionTracePanel({
               ))}
             </VStack>
           ) : (
-            <Text fontSize="sm" color="gray.500">
+            <Text fontSize="sm" color="fg.muted">
               No similar decisions found.
             </Text>
           )}
         </Box>
+
+        {lookalikes && lookalikes.rows.length > 0 && (
+          <>
+            <Separator />
+            <Box>
+              <HStack mb={1} gap={2}>
+                <Heading size="sm">Structural lookalikes</Heading>
+                <Badge size="xs" colorPalette="green" variant="subtle">
+                  computed in your browser{lookalikes.ms != null ? ` · ${lookalikes.ms.toFixed(1)} ms` : ""}
+                </Badge>
+              </HStack>
+              <Text fontSize="xs" color="fg.muted" mb={2}>
+                Nearest decisions by 128-dimension FastRP graph embedding: an exact vector search run by Relate (WebAssembly) in this tab.
+              </Text>
+              <VStack gap={1.5} align="stretch">
+                {lookalikes.rows.map((m) => (
+                  <HStack key={m.id} p={2} borderRadius="md" bg="bg.subtle" cursor="pointer" _hover={{ bg: "bg.emphasized" }} gap={2}
+                    onClick={() => onDecisionSelect({ id: m.id, decision_type: m.decision_type, category: m.category, reasoning: m.summary ?? "", risk_factors: [], status: "" })}>
+                    <Badge size="xs" colorPalette={CATEGORY_COLORS[m.category] || "gray"}>{m.category}</Badge>
+                    <Text fontSize="xs" flex={1} lineClamp={1}>{m.decision_type.replace(/_/g, " ")}{m.summary ? ` · ${m.summary}` : ""}</Text>
+                    <Text fontSize="2xs" color="fg.muted" fontFamily="mono">{m.score.toFixed(3)}</Text>
+                  </HStack>
+                ))}
+              </VStack>
+            </Box>
+          </>
+        )}
       </VStack>
     </Box>
   );
@@ -351,7 +386,7 @@ function RecentDecisionCard({
           </Badge>
         </HStack>
         {(decision.confidence ?? decision.confidence_score) && (
-          <Text fontSize="xs" color="gray.500">
+          <Text fontSize="xs" color="fg.muted">
             {(
               (decision.confidence ?? decision.confidence_score ?? 0) * 100
             ).toFixed(0)}
@@ -359,12 +394,12 @@ function RecentDecisionCard({
           </Text>
         )}
       </HStack>
-      <Text fontSize="sm" color="gray.600" lineClamp={2}>
+      <Text fontSize="sm" color="fg.muted" lineClamp={2}>
         {decision.reasoning?.slice(0, 120) || "No reasoning"}
         {decision.reasoning && decision.reasoning.length > 120 ? "..." : ""}
       </Text>
       <HStack justify="space-between" mt={2}>
-        <Text fontSize="xs" color="gray.400">
+        <Text fontSize="xs" color="fg.subtle">
           {decision.timestamp
             ? new Date(decision.timestamp).toLocaleDateString()
             : ""}
@@ -410,7 +445,7 @@ function DecisionCard({
         <Badge size="sm" colorPalette={typeColor}>
           {decision.decision_type.replace(/_/g, " ")}
         </Badge>
-        <Text fontSize="xs" color="gray.500" flex={1} truncate>
+        <Text fontSize="xs" color="fg.muted" flex={1} truncate>
           {decision.category}
         </Text>
       </HStack>
@@ -451,10 +486,10 @@ function SimilarDecisionCard({
           </Text>
         </HStack>
       </HStack>
-      <Text fontSize="sm" color="gray.600" lineClamp={2}>
+      <Text fontSize="sm" color="fg.muted" lineClamp={2}>
         {decision.reasoning?.slice(0, 150) || "No reasoning"}...
       </Text>
-      <Text fontSize="xs" color="gray.400" mt={1}>
+      <Text fontSize="xs" color="fg.subtle" mt={1}>
         {(decision.timestamp ?? decision.decision_timestamp)
           ? new Date(
               decision.timestamp ?? decision.decision_timestamp ?? "",

@@ -57,3 +57,6 @@ apps/web/.next/
 *.tsbuildinfo
 evals-junit.xml
 .output/
+
+# In-browser graph engine binary (copied by scripts/copy-wasm.mjs)
+apps/web/public/relate/

@@ -21,7 +21,7 @@ export default defineTool({
       { statement: Q.FRAUD_PATTERNS, parameters: { account_id: acc.id, limit: neighbor_count } },
       { statement: Q.FRAUD_GRAPH, parameters: { account_id: acc.id } },
     ]);
-    return { result: { account_id: acc.id, ...fraud.rows[0] }, graph: graphFrom(graph.rows) };
+    return { queries: relate.queries, result: { account_id: acc.id, ...fraud.rows[0] }, graph: graphFrom(graph.rows) };
   },
   toModelOutput: modelView,
 });

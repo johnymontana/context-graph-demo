@@ -19,7 +19,7 @@ export default defineTool({
     const relate = await relateFor(ctx);
     if (!query) {
       const rows = await relate.read(Q.POLICIES, { category: category ?? null });
-      return { result: { policies: rows.map((r) => r.policy) } };
+      return { queries: relate.queries, result: { policies: rows.map((r) => r.policy) } };
     }
     const embedding = await embed(query, ctx.abortSignal);
     const [sem, lex] = await relate.batch(WRITER_PORT, [
@@ -42,7 +42,7 @@ export default defineTool({
       .filter((s) => !category || s.policy.category === category)
       .sort((a, b) => b.fused - a.fused)
       .slice(0, 5);
-    return { result: { query, policies } };
+    return { queries: relate.queries, result: { query, policies } };
   },
   toModelOutput: modelView,
 });

@@ -22,12 +22,22 @@ export const ctx = (over: Record<string, unknown> = {}) =>
     ...over,
   }) as any;
 
-type AnyTool = { inputSchema: { parse: (x: unknown) => any }; execute: (i: any, c: any) => Promise<any>; toModelOutput?: (o: any) => any };
+type AnyTool = { inputSchema: { parse: (x: unknown) => any }; execute: (i: any, c: any) => any; toModelOutput?: (o: any) => any };
 
-/** Validate input like eve does (defaults applied), then run. */
-export async function call(tool: unknown, input: unknown, c = ctx()) {
+/** Validate input like eve does (defaults applied), then run. Streaming tools (async generators)
+ * resolve to their final yield, like eve's tool result; earlier yields land in `progress`. */
+export async function call(tool: unknown, input: unknown, c = ctx(), progress: unknown[] = []) {
   const t = tool as AnyTool;
-  return t.execute(t.inputSchema.parse(input), c);
+  const out: any = t.execute(t.inputSchema.parse(input), c);
+  if (out && typeof out[Symbol.asyncIterator] === "function") {
+    let last: unknown;
+    for await (const v of out) {
+      if (last !== undefined) progress.push(last);
+      last = v;
+    }
+    return last as any;
+  }
+  return out;
 }
 
 export const modelSees = (tool: unknown, output: unknown) => (tool as AnyTool).toModelOutput!(output);

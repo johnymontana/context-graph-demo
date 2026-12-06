@@ -8,8 +8,16 @@
    descriptions, used to ground the agent's text-to-Cypher.
 3. Writes `manifest.json`: counts, versions, GDS settings (incl. the FastRP config the agent's
    inductive embedding needs), data seed, and a checksum of the store.
-4. Exports nodes/relationships without embedding vectors as JSONL for the web app's explorer.
+4. Exports nodes/relationships as JSONL for the explorer, which loads them into Relate (WASM) in the
+   browser: `apps/web/public/graph/` with nodes.jsonl, rels.jsonl, manifest.json and ontology.json.
+   Embeddings are dropped except Decision.fast_rp_embedding (128-d, rounded), which powers
+   in-browser structural similarity search.
 5. Copies the store into `agent/sandbox/workspace/graph/` (the sandbox seed), WAL included.
+
+`relate pull` output differs byte for byte between pulls of the same graph (random parquet file names,
+relationship order), so finalize compares a logical `content_sha256` with the committed manifest. When the
+graph is unchanged it keeps the committed store files and `built_at`, and every output stays
+byte-identical (the nightly job opens no PR).
 """
 
 from __future__ import annotations
@@ -28,7 +36,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKSPACE = ROOT / "agent" / "sandbox" / "workspace"
-WEB_DATA = ROOT / "apps" / "web" / "data"
+WEB_GRAPH = ROOT / "apps" / "web" / "public" / "graph"
+# Explorer keeps these vectors (rounded); every other *_embedding property is dropped.
+EXPLORER_VECTORS = {"Decision": {"fast_rp_embedding"}}
+VECTOR_DECIMALS = 5
 
 INDEXES = """
 CREATE VECTOR INDEX decision_reasoning_idx IF NOT EXISTS FOR (d:Decision) ON (d.reasoning_embedding)
@@ -110,6 +121,26 @@ def store_checksum(store: Path) -> str:
     return h.hexdigest()
 
 
+def content_fingerprint(store: Path) -> str:
+    """A checksum of the graph's logical content, independent of element ids and file layout.
+
+    `relate pull` names parquet files randomly and writes relationships in no fixed order, so two pulls
+    of the same graph differ byte for byte. Nodes are hashed by labels and properties; relationships by
+    type, properties and their endpoints' positions in the sorted node list.
+    """
+    nodes = relate(store, "MATCH (n) RETURN elementId(n) AS id, labels(n) AS l, properties(n) AS p", True)
+    keyed = sorted((json.dumps([sorted(n["l"]), n["p"]], sort_keys=True), n["id"]) for n in nodes)
+    pos = {eid: i for i, (_, eid) in enumerate(keyed)}
+    rels = relate(store, "MATCH (a)-[r]->(b) RETURN type(r) AS t, elementId(a) AS a, elementId(b) AS b, "
+                  "properties(r) AS p", True)
+    h = hashlib.sha256()
+    for k, _ in keyed:
+        h.update(k.encode() + b"\n")
+    for r in sorted(json.dumps([r["t"], pos[r["a"]], pos[r["b"]], r["p"]], sort_keys=True) for r in rels):
+        h.update(r.encode() + b"\n")
+    return h.hexdigest()
+
+
 def build_ontology(store: Path) -> dict:
     node_props = relate(
         store,
@@ -181,7 +212,15 @@ def export_explorer(store: Path, out: Path) -> dict:
     )
     with (out / "nodes.jsonl").open("w") as f:
         for n in nodes:
-            n["p"] = {k: v for k, v in n["p"].items() if not k.endswith("_embedding")}
+            keep = set().union(*(EXPLORER_VECTORS.get(label, set()) for label in n["labels"]))
+            props = {}
+            for k, v in n["p"].items():
+                if k.endswith("_embedding"):
+                    if k not in keep or not isinstance(v, list):
+                        continue
+                    v = [round(x, VECTOR_DECIMALS) for x in v]
+                props[k] = v
+            n["p"] = props
             f.write(json.dumps(n, separators=(",", ":")) + "\n")
     with (out / "rels.jsonl").open("w") as f:
         for r in rels:
@@ -193,7 +232,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--store", type=Path, default=ROOT / "out" / "graph")
     ap.add_argument("--workspace", type=Path, default=WORKSPACE)
-    ap.add_argument("--web-data", type=Path, default=WEB_DATA)
+    ap.add_argument("--web-graph", type=Path, default=WEB_GRAPH)
     ap.add_argument("--embed-mode", default=os.getenv("EMBED_MODE", "openai"))
     args = ap.parse_args()
     store: Path = args.store.resolve()
@@ -213,8 +252,20 @@ def main() -> int:
     rel_counts = relate(store, "MATCH ()-[r]->() RETURN type(r) AS type, count(*) AS n ORDER BY type", True)
     relate_version = subprocess.run(["relate", "--version"], capture_output=True, text=True).stdout.split("\n")[0]
 
+    ws: Path = args.workspace
+    dest = ws / "graph"
+    content_sha = content_fingerprint(store)
+    previous = ws / "manifest.json"
+    old = json.loads(previous.read_text()) if previous.exists() else {}
+    # Same graph as the committed snapshot: keep its files (and built_at) so the rebuild changes nothing.
+    unchanged = old.get("content_sha256") == content_sha and dest.exists() and old.get("store_sha256") == store_checksum(dest)
+    if unchanged:
+        store_sha, built_at = old["store_sha256"], old.get("built_at")
+    else:
+        store_sha, built_at = store_checksum(store), datetime.now(UTC).isoformat()
+
     manifest = {
-        "built_at": datetime.now(UTC).isoformat(),
+        "built_at": built_at,
         "relate_version": relate_version.replace("Relate ", ""),
         "neo4j_version": build.get("neo4j_version"),
         "gds_version": build.get("gds_version"),
@@ -228,15 +279,15 @@ def main() -> int:
         "label_counts": {k: v["count"] for k, v in ontology["labels"].items()},
         "relationship_counts": {r["type"]: r["n"] for r in rel_counts},
         "indexes": indexes,
-        "store_sha256": store_checksum(store),
+        "content_sha256": content_sha,
+        "store_sha256": store_sha,
     }
 
-    ws: Path = args.workspace
     ws.mkdir(parents=True, exist_ok=True)
-    dest = ws / "graph"
-    if dest.exists():
-        shutil.rmtree(dest)
-    shutil.copytree(store, dest, ignore=shutil.ignore_patterns(".relate.writer"))
+    if not unchanged:
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(store, dest, ignore=shutil.ignore_patterns(".relate.writer"))
     # .relate.lock files are storage-role markers ("RELATE-LOCK-v1 root|wal"), not stale locks:
     # without them a read-only open fails and a writable open demands an offline migration.
     (ws / "ontology.yaml").write_text(yaml.safe_dump(ontology, sort_keys=False, width=120))
@@ -251,12 +302,14 @@ def main() -> int:
         f"export const MANIFEST: Record<string, any> = {json.dumps(manifest, indent=1)};\n"
     )
 
-    web: Path = args.web_data
-    explorer = export_explorer(store, web / "graph")
-    shutil.copy(ws / "ontology.yaml", web / "ontology.yaml")
-    shutil.copy(ws / "manifest.json", web / "manifest.json")
+    web: Path = args.web_graph
+    if web.exists():
+        shutil.rmtree(web)
+    explorer = export_explorer(dest, web)  # the published store, so element ids match the snapshot
+    (web / "ontology.json").write_text(json.dumps(ontology, indent=1) + "\n")
+    (web / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
-    print(json.dumps({"store": str(dest), "explorer": explorer, "indexes": [i["name"] for i in indexes],
+    print(json.dumps({"store": str(dest), "unchanged": unchanged, "explorer": explorer, "indexes": [i["name"] for i in indexes],
                       "sha256": manifest["store_sha256"][:12]}, indent=2))
     return 0
 

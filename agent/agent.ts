@@ -6,6 +6,8 @@ import { estimateCostUsd, sessionCapUsd } from "./lib/cost";
 export default defineAgent({
   model: openai(process.env.OPENAI_MODEL || "gpt-6-luna"),
   reasoning: "medium",
+  // Stream OpenAI reasoning summaries as reasoning parts, shown in the UI's "Analyst's thinking".
+  modelOptions: { providerOptions: { openai: { reasoningSummary: "auto" } } },
   // Only the graph tools in agent/tools: no bash/file tools in a public demo.
   defaultTools: false,
   limits: {

@@ -7,7 +7,7 @@ export default await withEve({
     web: {
       framework: "nextjs",
       root: "apps/web",
-      buildCommand: "node ../../node_modules/next/dist/bin/next build",
+      buildCommand: "node ../../scripts/copy-wasm.mjs && node ../../node_modules/next/dist/bin/next build",
     },
   },
   routes: [{ src: "^(.*)$", destination: { type: "service", service: "web" } }],

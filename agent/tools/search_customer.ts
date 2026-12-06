@@ -28,7 +28,7 @@ export default defineTool({
       ? await relate.batch(WRITER_PORT, top.map((c) => ({ statement: Q.EXPAND_NODE, parameters: { id: c.id, limit: 15 } })))
       : [];
     if (customers.length === 1) setSubject({ kind: "customer", id: String(customers[0].id), name: String(customers[0].name) });
-    return { result: { customers, match }, graph: graphFrom(...graphs.map((g) => g.rows)) };
+    return { queries: relate.queries, result: { customers, match }, graph: graphFrom(...graphs.map((g) => g.rows)) };
   },
   toModelOutput: modelView,
 });

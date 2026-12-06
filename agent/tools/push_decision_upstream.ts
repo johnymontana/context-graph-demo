@@ -15,7 +15,7 @@ const pushTool = defineTool({
       availableInSubagents: false,
       async execute({ decision_id }, ctx) {
         const relate = await relateFor(ctx);
-        return { result: await pushDecision(relate, decision_id) };
+        return { queries: relate.queries, result: await pushDecision(relate, decision_id) };
       },
       toModelOutput: modelView,
     });

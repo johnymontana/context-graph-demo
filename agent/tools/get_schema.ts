@@ -20,7 +20,7 @@ export default defineTool({
       labels: Object.fromEntries(labels.rows.map((r) => [r.label, r.count])),
       relationships: Object.fromEntries(rels.rows.map((r) => [r.type, r.count])),
     };
-    return { result: { ontology: ONTOLOGY, live_counts: live } };
+    return { queries: relate.queries, result: { ontology: ONTOLOGY, live_counts: live } };
   },
   // The ontology is the point of this tool: give it to the model whole (it is ~10 KB).
   toModelOutput: (o) => ({ type: "json", value: o.result as any }),

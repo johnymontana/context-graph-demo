@@ -36,16 +36,16 @@ const config = defineConfig({
     semanticTokens: {
       colors: {
         'bg.canvas': {
-          value: { _light: '{colors.gray.50}', _dark: '{colors.gray.900}' },
+          value: { _light: '{colors.gray.50}', _dark: '#0b0f17' },
         },
         'bg.surface': {
-          value: { _light: 'white', _dark: '{colors.gray.800}' },
+          value: { _light: 'white', _dark: '#121826' },
         },
         'bg.subtle': {
-          value: { _light: '{colors.gray.100}', _dark: '{colors.gray.700}' },
+          value: { _light: '{colors.gray.100}', _dark: '#1b2333' },
         },
         'border.default': {
-          value: { _light: '{colors.gray.200}', _dark: '{colors.gray.600}' },
+          value: { _light: '{colors.gray.200}', _dark: '#273145' },
         },
       },
     },

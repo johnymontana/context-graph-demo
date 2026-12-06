@@ -14,6 +14,8 @@ import getPolicy from "../agent/tools/get_policy";
 import getSchema from "../agent/tools/get_schema";
 import recordDecision from "../agent/tools/record_decision";
 import searchCustomer from "../agent/tools/search_customer";
+import findMoneyCycles from "../agent/tools/find_money_cycles";
+import traceFrozen from "../agent/tools/trace_connection_to_frozen";
 import type { GraphData } from "../agent/lib/graph";
 
 const noEmbeddings = (v: unknown) => expect(JSON.stringify(v)).not.toMatch(/_embedding/);
@@ -249,5 +251,54 @@ describe("record_decision", () => {
 
     // Not available to subagents; needs approval.
     expect((recordDecision as any).approval).toBeDefined();
+  });
+});
+
+describe("live graph patterns", () => {
+  it("find_money_cycles scans the graph with TRAIL and streams progress", async () => {
+    const progress: any[] = [];
+    const out = await call(findMoneyCycles, { scope: "all", limit: 3 }, ctx(), progress);
+    expect(out.result.cycles.length).toBeGreaterThan(0);
+    for (const c of out.result.cycles) {
+      expect(c.hops).toBeGreaterThanOrEqual(2);
+      expect(c.ring.length).toBe(c.hops);
+      expect(new Set(c.ring).size).toBe(c.ring.length);
+    }
+    // The planted structuring rings (every leg just under $10k) rank above random round trips.
+    expect(out.result.cycles[0].just_under_10k).toBe(out.result.cycles[0].hops);
+    expect(out.result.cycles[0].members[0].owners.length).toBeGreaterThan(0);
+    expect(progress.map((p) => p.progress.phase).join(" ")).toMatch(/Scanning .* transactions/);
+    expect(out.highlight.length).toBeGreaterThan(0);
+    expectGraph(out.graph, 3);
+    expect(JSON.stringify(modelSees(findMoneyCycles, out))).not.toMatch(/elementId|PROFILE/);
+  });
+
+  it("trace_connection_to_frozen finds shortest paths with ANY SHORTEST", async () => {
+    const out = await call(traceFrozen, { from: "Jessica Norris", limit: 2 });
+    expect(out.result.paths.length).toBe(2);
+    expect(out.result.paths[0].hops).toBeLessThanOrEqual(out.result.paths[1].hops);
+    expect(out.result.paths[0].steps[0]).toMatch(/^Jessica Norris/);
+    expectGraph(out.graph, 3);
+    expect(out.highlight.length).toBeGreaterThan(3);
+  });
+});
+
+describe("query inspector log", () => {
+  it("logs each statement with a PROFILE plan and engine time, kept out of the model view", async () => {
+    const out = await call(findPrecedents, { scenario: "wire transfer exception for a business customer", limit: 3 });
+    const fusion = out.queries.find((q: any) => /COMBINE/.test(q.statement));
+    expect(fusion).toMatchObject({ server: "writer", mode: "profile" });
+    expect(fusion.plan?.op).toBeTruthy();
+    expect(typeof fusion.engineMs).toBe("number");
+    expect(JSON.stringify(fusion.parameters)).toMatch(/vector: \d+ floats/);
+    expect(out.result.method.fusion).toMatch(/WRRF/);
+    const seen = JSON.stringify(modelSees(findPrecedents, out));
+    expect(seen).not.toMatch(/"queries"|"plan"|engineMs/);
+  });
+
+  it("does not PROFILE writes", async () => {
+    const r = relate();
+    await r.batch(7401 as any, [{ statement: "MATCH (n:NoSuchLabelXyz) SET n.x = 1 RETURN count(n) AS c", parameters: {} }]);
+    expect(r.queries[0].mode).toBe("run");
   });
 });

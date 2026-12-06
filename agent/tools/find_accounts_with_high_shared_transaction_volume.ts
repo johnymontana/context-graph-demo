@@ -19,7 +19,7 @@ export default defineTool({
       { statement: Q.SHARED_TRANSACTION_VOLUME, parameters: { account_id: acc.id } },
       { statement: Q.SHARED_GRAPH, parameters: { account_id: acc.id } },
     ]);
-    return { result: { account: acc, related_accounts: shared.rows }, graph: graphFrom(graph.rows) };
+    return { queries: relate.queries, result: { account: acc, related_accounts: shared.rows }, graph: graphFrom(graph.rows) };
   },
   toModelOutput: modelView,
 });

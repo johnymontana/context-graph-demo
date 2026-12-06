@@ -43,6 +43,11 @@ SKIP = {
     "APPLY_STRUCTURE", "UPSTREAM_MERGE_DECISION", "UPSTREAM_MERGE_RELS", "SESSION_CHANGES", "PUSH_SCOPE",
     "PUSH_SUBGRAPH",
 }
+# Relate-only syntax (SEARCH ... COMBINE ... USING WRRF): Neo4j can't run these, so they are only
+# smoke-tested against Relate (test_relate_only_queries).
+RELATE_ONLY = {"PRECEDENTS_HYBRID", "PRECEDENTS_HYBRID_TEXT"}
+# ANY SHORTEST may return a different path among equally short ones: compare only these columns.
+COLUMNS = {"PATH_TO_FROZEN": ("source", "frozen_account", "hops")}
 # Approximate-index results: compare ids by overlap of the top k instead of exact equality.
 OVERLAP = {
     "PRECEDENTS_SEMANTIC": 0.8, "PRECEDENTS_STRUCTURAL": 0.8, "NEAREST_BY_STRUCTURE": 0.8, "POLICIES_SEMANTIC": 0.6,
@@ -60,6 +65,10 @@ FIXTURES = {
     "embedding": "MATCH (d:Decision) WHERE d.category = 'credit' RETURN d.reasoning_embedding AS v ORDER BY d.id LIMIT 1",
     "fastrp": "MATCH (d:Decision)-[:HAS_SIMILAR_FACTORS]->() RETURN d.fast_rp_embedding AS v ORDER BY d.id LIMIT 1",
     "policy_embedding": "MATCH (p:Policy) RETURN p.description_embedding AS v ORDER BY p.id LIMIT 1",
+    # An account in one of the planted rings (generate_sample_data.inject_patterns): frozen and on a 3-cycle.
+    "ring_account": "MATCH (a:Account {status: 'frozen'}) "
+    "WHERE EXISTS { MATCH TRAIL (a)(()<-[:FROM_ACCOUNT]-(:Transaction)-[:TO_ACCOUNT]->()){3}(a) } "
+    "RETURN a.id AS v ORDER BY a.id LIMIT 1",
 }
 
 
@@ -103,6 +112,12 @@ def params_for(name: str, f: dict) -> dict:
         "SHARED_GRAPH": {"account_id": f["account"]},
         "RESOLVE_ACCOUNT": {"ref": f["account_number"]},
         "APPROXIMATE_DECISIONS": {},
+        "MONEY_CYCLES": {"account_id": f["ring_account"], "max_hops": 4, "limit": 5},
+        "PATH_TO_FROZEN": {"ref": "Jessica Norris", "target": None, "limit": 5},
+        "PRECEDENTS_HYBRID": {"anchor": d, "embedding": f["embedding"], "text": "credit limit increase",
+                              "k": 10, "pool": 20, "category": None, "limit": 5},
+        "PRECEDENTS_HYBRID_TEXT": {"embedding": f["embedding"], "text": "credit limit increase",
+                                   "k": 10, "pool": 20, "category": None, "limit": 5},
     }
     if name not in table:
         raise KeyError(f"no parity parameters for {name}: add it to params_for() or SKIP")
@@ -155,6 +170,7 @@ def relate():
     proc = subprocess.Popen(
         ["relate", "serve", "--read-only", "--http", str(port), "--auth", "relate:parity", "--database", str(STORE)],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env={**os.environ, "RELATE_PREVIEW": "hybrid-search"},  # PRECEDENTS_HYBRID* use SEARCH COMBINE
     )
     url = f"http://127.0.0.1:{port}/db/neo4j/query/v2"
     auth = "Basic " + base64.b64encode(b"relate:parity").decode()
@@ -303,7 +319,7 @@ def test_data_parity(neo):
 QUERIES = load_queries()
 
 
-@pytest.mark.parametrize("name", sorted(n for n in QUERIES if n not in SKIP))
+@pytest.mark.parametrize("name", sorted(n for n in QUERIES if n not in SKIP and n not in RELATE_ONLY))
 def test_query_parity(name, neo, relate, fixtures):
     params = params_for(name, fixtures)
     if params is None:
@@ -321,6 +337,9 @@ def test_query_parity(name, neo, relate, fixtures):
         assert overlap >= OVERLAP[name], f"{name}: top-k overlap {overlap:.2f} < {OVERLAP[name]}\nneo4j={a}\nrelate={b}"
         return
 
+    if name in COLUMNS:
+        neo_rows = [{k: r[k] for k in COLUMNS[name]} for r in neo_rows]
+        rel_rows = [{k: r[k] for k in COLUMNS[name]} for r in rel_rows]
     ca = [canon(r) for r in neo_rows]
     cb = [canon(relate_paths_as_neo(r)) for r in rel_rows]
     ordered = "ORDER BY" in statement.split("RETURN")[-1] or len(ca) <= 1
@@ -329,6 +348,14 @@ def test_query_parity(name, neo, relate, fixtures):
     assert len(ca) == len(cb), f"{name}: {len(ca)} rows in Neo4j, {len(cb)} in Relate"
     for i, (x, y) in enumerate(zip(ca, cb)):
         assert floats_close(x, y), f"{name} row {i} differs:\nneo4j ={str(x)[:1500]}\nrelate={str(y)[:1500]}"
+
+
+@pytest.mark.parametrize("name", sorted(RELATE_ONLY & set(QUERIES)))
+def test_relate_only_queries(name, relate, fixtures):
+    rows = relate(QUERIES[name], params_for(name, fixtures))
+    assert rows, f"{name}: Relate returned no rows"
+    fused = [r["fused"] for r in rows]
+    assert fused == sorted(fused, reverse=True)
 
 
 def test_every_query_is_covered():

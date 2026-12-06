@@ -2,9 +2,12 @@
 
 The demo runs as one Vercel project with two services:
 
-- **web** (`apps/web`): a Next.js app. It holds the chat UI, the graph panel, the decision trace and the
-  schema drawer. Its explorer API (`/api/graph/*`, `/api/decisions/*`) runs the agent's Cypher against
-  an in-process Relate (WASM) copy of the snapshot.
+- **web** (`apps/web`): a Next.js app. It holds the chat UI, the graph panel, the decision trace, the
+  query inspector, the Cypher console and the schema drawer. Graph browsing runs in the visitor's
+  browser: a Web Worker (`apps/web/workers/graph.worker.ts`) loads the snapshot copy in
+  `apps/web/public/graph/` into Relate (WASM), keeps it in OPFS (keyed by `store_sha256`) and answers
+  with the agent's own Cypher. The server serves static files only; `scripts/copy-wasm.mjs` copies
+  `relate_bg.wasm` to `apps/web/public/relate/` before `next dev` and `next build`.
 - **agent** (`agent/`): an eve agent at `/eve/v1/*`. Each conversation gets a Vercel Sandbox, and the
   sandbox serves the snapshot with `relate serve`:
   - port 7401 is the writer, used by the tools;
@@ -15,7 +18,7 @@ Neo4j is used only at build time, to generate the data and run GDS. The only run
 
 ```
 make graph ─► Neo4j + GDS ─► relate pull ─► finalize ─► agent/sandbox/workspace/graph  (sandbox snapshot)
-                                                     └► apps/web/data/graph/*.jsonl      (explorer copy)
+                                                     └► apps/web/public/graph/*.jsonl    (explorer copy, loaded in the browser)
 ```
 
 ## Local development
@@ -45,15 +48,41 @@ web build on every PR. Evals run on demand (`evals.yml`).
 ## Rebuilding the graph
 
 ```bash
-make graph NEO4J_PASSWORD=pipelinepassword   # docker compose up, then generate → embed → gds → export → finalize → parity
+make graph NEO4J_PASSWORD=pipelinepassword   # docker compose up, then generate → narrate → embed → gds → export → finalize → parity
 ```
 
 - Inputs are deterministic: `DATA_SEED`, `DATA_ANCHOR_DATE`, and GDS with `concurrency=1` and seed 42.
-  Rerunning an unchanged pipeline gives the same data and features.
+  Rerunning an unchanged pipeline gives the same data and features. Every `created_at` is derived from
+  the entity's own event time (or the anchor date), and `GraphBuild.gds_run_at` is the anchor date, so
+  nothing in the store carries the wall clock.
+  - `generate` recreates the Neo4j database (`CREATE OR REPLACE DATABASE`, Enterprise) instead of
+    deleting nodes. GDS FastRP seeds each node's random vector from its internal id, and ids reused after
+    a delete come back in no fixed order.
+  - `relate pull` isn't byte-reproducible (random parquet file names, relationship order). `finalize`
+    therefore compares a logical `content_sha256` with the committed manifest; when the graph is
+    unchanged it keeps the committed store and `built_at`, so the rebuild produces no diff.
+- `generate` also plants four laundering rings: directed cycles of 3–4 accounts whose legs are
+  wire/online transfers just under $10,000, a few hours apart, in the 90 days before the anchor date.
+  Three were caught: each has a pattern-match alert and a fraud decision, and the first ring's accounts
+  are frozen. The fourth was never flagged, so the agent can find it with a live `MATCH TRAIL` query.
+  The rings avoid the customers the evals use by name (`PROTECTED_CUSTOMERS`).
+- `narrate` rewrites every decision's `reasoning` and `reasoning_summary` as a specific case note
+  grounded in the decision's graph context (customer, accounts, transactions, employee, policy, alerts,
+  tickets, linked decisions), using an OpenAI chat model (`NARRATIVE_MODEL`, default `gpt-6-luna`).
+  - Results are cached in the committed `pipeline/data/decision_narratives.jsonl`, keyed by a hash of
+    the model, prompt version and context. Only decisions whose inputs changed call the API.
+  - With no API key, or `NARRATIVE_MODE=cache`, a cache miss keeps the templated text.
+    `NARRATIVE_MODE=off` skips the step.
+  - `NARRATIVE_MAX_USD` (default 5) stops new calls once the estimated spend reaches it. A full rewrite
+    of 600 decisions costs about $2.50.
+  - Commit the cache file with the snapshot.
 - Embeddings are cached in `pipeline/.cache/embeddings.jsonl`, keyed by model and text. Only new text
   costs API calls. `EMBED_MODE=hash` skips the API entirely.
-- `finalize` writes the sandbox snapshot, `ontology.yaml`, `manifest.json`,
-  `agent/lib/snapshot.generated.ts` and the explorer JSONL. Commit all of them together.
+- `finalize` writes the sandbox snapshot, `ontology.yaml`, `manifest.json` and
+  `agent/lib/snapshot.generated.ts`. It also writes the explorer copy to `apps/web/public/graph/`:
+  `nodes.jsonl`, `rels.jsonl`, `manifest.json` and `ontology.json`. The browser loads these into Relate
+  (WASM). Embeddings are dropped from the explorer copy except `Decision.fast_rp_embedding` (rounded to
+  5 decimals), which powers similarity search in the browser. Commit all of these together.
   `verify:snapshot` catches a partial commit.
 - The nightly workflow (`graph-nightly.yml`) runs the same pipeline against a Neo4j service container.
   It opens a PR only when the snapshot changes. It needs the `OPENAI_API_KEY` repository secret;
@@ -90,7 +119,6 @@ The demo is public, so it relies on layered controls:
 3. **Firewall rate limit**: add one in the Vercel dashboard (Firewall → Rules), for example:
    - **If** request path starts with `/eve/v1/sessions` **and** method is `POST`;
    - **then** rate limit 20 requests per 10 minutes per IP, then deny for 10 minutes;
-   - add a looser rule for `/api/` (for example 300 per minute per IP) for the explorer.
 4. **OpenAI project limits**: give the key its own OpenAI project with a monthly budget and a hard
    limit. That is the backstop if everything else fails.
 5. **Sandbox**:
@@ -118,7 +146,8 @@ enter the sandbox.
 | First tool call of a conversation takes 3–6 s | Sandbox cold start: it was created or resumed and Relate warmed up. Later calls take 0.2–1.5 s |
 | `Relate is unavailable (rq exit …)` | The server in the sandbox didn't start. Check that `prepare` installed the pinned build (`eve build` logs `Relate v1.5.0 :: {"decisions":600}`) |
 | Read-only open fails: "ambiguous legacy storage role" | The store lost its `.relate.lock` role markers. Copy it with `finalize.py`, which drops only `.relate.writer` |
-| Explorer API 500s on first request | `relate_bg.wasm` or `apps/web/data/**` wasn't traced into the function. See `outputFileTracingIncludes` in `apps/web/next.config.ts` |
+| "Browser graph unavailable" badge | `/relate/relate_bg.wasm` or `/graph/*.jsonl` returned 404. Check that the build ran `scripts/copy-wasm.mjs` (vercel.ts build command) and that `apps/web/public/graph/` is committed |
+| Precedent `method.fusion` says "client-side" | The Relate server lacks the hybrid-search preview. `bin/rq` starts both servers with `--preview hybrid-search`; the tool falls back to client-side RRF without it |
 | Parity test fails on ordering | Relate and Neo4j order `collect()` differently. Order before collecting (see `agent/lib/queries.ts`) |
 | `graphdatascience` attribute errors | The pipeline pins `graphdatascience<2`, because 2.x moved the `gds.v2` API |
 | Conversation ends with a budget message | `SESSION_COST_CAP_USD` was reached, which is working as intended. Start a new conversation |

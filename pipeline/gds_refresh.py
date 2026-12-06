@@ -22,7 +22,6 @@ import json
 import logging
 import os
 import sys
-from datetime import UTC, datetime
 
 from dotenv import load_dotenv
 from graphdatascience import GraphDataScience
@@ -287,7 +286,9 @@ class GDSRefresh:
         }
         build = {
             "id": "current",
-            "gds_run_at": datetime.now(UTC).isoformat(),
+            # The snapshot's logical time, not the wall clock: a timestamp here would change the store
+            # checksum on every rebuild. The real build time is manifest.json's built_at.
+            "gds_run_at": os.getenv("DATA_ANCHOR_DATE", "2026-11-01T00:00:00"),
             "gds_version": self.gds.version(),
             "neo4j_version": next((r["version"] for r in versions if r["name"] == "Neo4j Kernel"), None),
             "settings_json": json.dumps(settings, sort_keys=True),

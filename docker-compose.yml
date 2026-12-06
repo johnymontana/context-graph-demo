@@ -15,7 +15,8 @@ services:
       - NEO4J_dbms_security_procedures_unrestricted=gds.*
       - NEO4J_dbms_security_procedures_allowlist=gds.*,db.*
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:7474"]
+      # The Neo4j image ships no curl/wget; cypher-shell also proves the database accepts queries.
+      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "${NEO4J_PASSWORD:-pipelinepassword}", "RETURN 1"]
       interval: 5s
-      timeout: 5s
+      timeout: 20s
       retries: 40

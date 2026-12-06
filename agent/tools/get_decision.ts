@@ -17,7 +17,7 @@ export default defineTool({
     const decision = detail.rows[0]?.decision;
     if (!decision) throw new Error(`No decision with id ${decision_id}`);
     setSubject({ kind: "decision", id: decision_id });
-    return { result: { decision }, graph: graphFrom(graph.rows) };
+    return { queries: relate.queries, result: { decision }, graph: graphFrom(graph.rows) };
   },
   toModelOutput: modelView,
 });

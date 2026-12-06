@@ -185,27 +185,59 @@ ORDER BY percentage_of_shared_transactions DESC, id`;
 
 // ---------- hybrid precedent retrieval (semantic + lexical + structural) ----------
 
+// Native Relate SEARCH clauses (exact top-k: Relate scans the whole index, no approximate recall
+// loss). The three ranked lists explain *why* each precedent matched; the fusion itself runs in the
+// engine with COMBINE ... USING WRRF (needs `relate serve --preview hybrid-search`, see bin/rq).
 export const PRECEDENTS_SEMANTIC = `
-CALL db.index.vector.queryNodes('decision_reasoning_idx', $k, $embedding) YIELD node AS d, score
-WHERE $category IS NULL OR d.category = $category
-RETURN d.id AS id, score
+MATCH (d:Decision)
+SEARCH d IN (VECTOR INDEX decision_reasoning_idx FOR $embedding LIMIT $k) SCORE AS score
+WITH d, score WHERE $category IS NULL OR d.category = $category
+RETURN d.id AS id, elementId(d) AS eid, score,
+       (d.fast_rp_embedding IS NOT NULL AND any(x IN d.fast_rp_embedding WHERE x <> 0.0)) AS has_structure
 ORDER BY score DESC, id`;
 
 export const PRECEDENTS_LEXICAL = `
-CALL db.index.fulltext.queryNodes('decision_text_ft', $text) YIELD node AS d, score
-WHERE $category IS NULL OR d.category = $category
-RETURN d.id AS id, score
-ORDER BY score DESC, id
-LIMIT $k`;
+MATCH (d:Decision)
+SEARCH d IN (FULLTEXT INDEX decision_text_ft FOR $text LIMIT $k) SCORE AS score
+WITH d, score WHERE $category IS NULL OR d.category = $category
+RETURN d.id AS id, elementId(d) AS eid, score
+ORDER BY score DESC, id`;
 
 /** Structural neighbours of an anchor decision in FastRP space. Zero vectors (isolated decisions) have no direction. */
 export const PRECEDENTS_STRUCTURAL = `
 MATCH (a:Decision {id: $anchor})
 WHERE a.fast_rp_embedding IS NOT NULL AND any(x IN a.fast_rp_embedding WHERE x <> 0.0)
-CALL db.index.vector.queryNodes('decision_fastrp_idx', $k, a.fast_rp_embedding) YIELD node AS d, score
-WHERE ($category IS NULL OR d.category = $category)
-RETURN d.id AS id, score
+MATCH (d:Decision)
+SEARCH d IN (VECTOR INDEX decision_fastrp_idx FOR a.fast_rp_embedding LIMIT $k) SCORE AS score
+WITH d, score WHERE $category IS NULL OR d.category = $category
+RETURN d.id AS id, elementId(d) AS eid, score
 ORDER BY score DESC, id`;
+
+/** In-engine hybrid retrieval: semantic + lexical + structural lists fused by Relate (WRRF). */
+export const PRECEDENTS_HYBRID = `
+MATCH (a:Decision {id: $anchor})
+MATCH (d:Decision)
+SEARCH d IN (COMBINE (
+  VECTOR INDEX decision_reasoning_idx FOR $embedding LIMIT $k,
+  FULLTEXT INDEX decision_text_ft FOR $text LIMIT $k,
+  VECTOR INDEX decision_fastrp_idx FOR a.fast_rp_embedding LIMIT $k
+) USING WRRF LIMIT $pool) SCORE AS fused
+WITH d, fused WHERE $category IS NULL OR d.category = $category
+RETURN d.id AS id, elementId(d) AS eid, fused
+ORDER BY fused DESC, id
+LIMIT $limit`;
+
+/** The same without a structural anchor (no semantic hit had a FastRP vector). */
+export const PRECEDENTS_HYBRID_TEXT = `
+MATCH (d:Decision)
+SEARCH d IN (COMBINE (
+  VECTOR INDEX decision_reasoning_idx FOR $embedding LIMIT $k,
+  FULLTEXT INDEX decision_text_ft FOR $text LIMIT $k
+) USING WRRF LIMIT $pool) SCORE AS fused
+WITH d, fused WHERE $category IS NULL OR d.category = $category
+RETURN d.id AS id, elementId(d) AS eid, fused
+ORDER BY fused DESC, id
+LIMIT $limit`;
 
 export const DECISIONS_BY_ID = `
 UNWIND $ids AS id
@@ -417,3 +449,47 @@ CALL (d, m, rel) {
   MERGE (m)-[x:$(rel.type)]->(d) SET x += rel.props
 }
 RETURN count(*) AS merged`;
+
+// ---------- live graph patterns (computed at query time, no precomputed analytics) ----------
+
+/** Money cycles: chains of transactions that return to the starting account (GQL TRAIL: no
+ * relationship is reused). Anchored on one account (milliseconds) or across the whole graph, with
+ * each ring reported once (from its smallest account id). */
+export const MONEY_CYCLES = `
+MATCH p = TRAIL (a:Account)(()<-[:FROM_ACCOUNT]-(t:Transaction)-[:TO_ACCOUNT]->()){2,4}(a)
+WHERE ($account_id IS NULL OR a.id = $account_id)
+WITH a, p, t AS txs, [n IN nodes(p) WHERE n:Account] AS accts
+WHERE ($account_id IS NOT NULL OR all(x IN accts WHERE a.id <= x.id))
+  AND all(i IN range(1, size(accts) - 2) WHERE NOT accts[i] IN accts[i + 1..size(accts) - 1])
+  AND size(txs) <= $max_hops
+WITH p, txs, accts, size([x IN txs WHERE x.status = 'flagged']) AS flagged,
+     size([x IN txs WHERE x.amount >= 9000 AND x.amount < 10000]) AS just_under_10k,
+     reduce(s = 0.0, x IN txs | s + coalesce(x.amount, 0.0)) AS total
+// Structuring (every leg just under the $10,000 reporting threshold) outranks size; random
+// round trips are common in transaction data, so a ring needs a signal to matter.
+WITH *, toFloat(just_under_10k) / size(txs) + 0.5 * flagged AS suspicion
+ORDER BY suspicion DESC, total DESC
+LIMIT $limit
+RETURN [x IN accts | x.account_number][0..-1] AS ring,
+       [x IN accts[0..-1] | {account: x.account_number, status: x.status,
+         owners: COLLECT { MATCH (x)<-[:OWNS|OWNS_ACCOUNT]-(o) RETURN o.name }}] AS members,
+       size(txs) AS hops, flagged, just_under_10k,
+       round(suspicion, 2) AS suspicion, round(total, 2) AS total_amount,
+       [x IN txs | {transaction_id: x.transaction_id, amount: x.amount, status: x.status, timestamp: x.timestamp}] AS transactions,
+       [x IN accts WHERE x.status = 'frozen' | x.account_number] AS frozen_accounts,
+       nodes(p) AS path_nodes, relationships(p) AS path_rels`;
+
+/** Shortest connection from a customer, organization or account to frozen accounts, through
+ * ownership and transactions (GQL ANY SHORTEST: one shortest path per frozen account). */
+export const PATH_TO_FROZEN = `
+MATCH (src) WHERE (src:Person OR src:Organization OR src:Account)
+  AND (src.id = $ref OR src.name = $ref OR src.account_number = $ref)
+WITH src LIMIT 1
+MATCH p = ANY SHORTEST (src)-[:OWNS|OWNS_ACCOUNT|FROM_ACCOUNT|TO_ACCOUNT]-{1,10}(dst:Account {status: 'frozen'})
+WHERE dst <> src AND ($target IS NULL OR dst.account_number = $target OR dst.id = $target)
+WITH src, dst, p ORDER BY length(p), dst.account_number LIMIT $limit
+RETURN coalesce(src.name, src.account_number) AS source, dst.account_number AS frozen_account,
+       length(p) AS hops,
+       [n IN nodes(p) | coalesce(n.name, n.account_number, n.transaction_id) + ' (' + labels(n)[0] + ')'] AS steps,
+       [n IN nodes(p) | elementId(n)] AS element_ids,
+       nodes(p) AS path_nodes, relationships(p) AS path_rels`;

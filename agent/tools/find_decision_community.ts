@@ -22,7 +22,7 @@ export default defineTool({
     const row = community.rows[0] ?? {};
     const sample = (row.sample_community_decisions as { id: string }[] | undefined) ?? [];
     noteRetrieval(ctx.callId, "find_decision_community", { decision_id }, sample.map((d) => d.id));
-    return { result: row, graph: graphFrom(graph.rows) };
+    return { queries: relate.queries, result: row, graph: graphFrom(graph.rows) };
   },
   toModelOutput: modelView,
 });

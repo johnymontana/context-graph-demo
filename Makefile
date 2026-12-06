@@ -1,8 +1,10 @@
 # Build-time graph pipeline: Neo4j + GDS -> Relate snapshot for the agent sandbox and the explorer.
-#   make graph         docker-up -> generate -> embed -> gds -> export -> finalize -> parity
+#   make graph         docker-up -> generate -> narrate -> embed -> gds -> export -> finalize -> parity
 #   make graph-ci      same, against an already running Neo4j (CI service container)
 #   make graph-verify  parity tests only, against the existing outputs
 # EMBED_MODE=hash builds without an OpenAI key (fixture embeddings; semantic search meaningless).
+# Narratives come from the committed cache (pipeline/data/decision_narratives.jsonl); only decisions
+# whose context changed call OpenAI. NARRATIVE_MODE=cache never calls it, NARRATIVE_MODE=off skips it.
 
 NEO4J_BOLT_PORT ?= 17687
 NEO4J_HTTP_PORT ?= 17474
@@ -18,11 +20,11 @@ export EMBED_MODE ?= openai
 STORE := out/graph
 UV := uv run --project pipeline
 
-.PHONY: graph graph-ci graph-verify docker-up docker-down generate embed gds export finalize parity test
+.PHONY: graph graph-ci graph-verify docker-up docker-down generate narrate embed gds export finalize parity test
 
 graph: docker-up graph-ci
 
-graph-ci: generate embed gds export finalize parity
+graph-ci: generate narrate embed gds export finalize parity
 
 docker-up:
 	NEO4J_PASSWORD=$(NEO4J_PASSWORD) docker compose up -d --wait neo4j
@@ -32,6 +34,9 @@ docker-down:
 
 generate:
 	$(UV) python pipeline/generate_sample_data.py --seed $(DATA_SEED)
+
+narrate:
+	$(UV) python pipeline/narrate.py
 
 embed:
 	$(UV) python pipeline/embed.py

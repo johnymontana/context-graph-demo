@@ -38,8 +38,8 @@ jobs:
           NEO4J_dbms_security_procedures_unrestricted: gds.*
           NEO4J_dbms_security_procedures_allowlist: gds.*,db.*
         options: >-
-          --health-cmd "curl -f http://localhost:7474"
-          --health-interval 5s --health-timeout 5s --health-retries 60
+          --health-cmd "cypher-shell -u neo4j -p pipelinepassword 'RETURN 1'"
+          --health-interval 5s --health-timeout 20s --health-retries 60
     env:
       NEO4J_PASSWORD: pipelinepassword
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -57,9 +57,11 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: pipeline/.cache
-          key: embeddings-${{ hashFiles('pipeline/generate_sample_data.py', 'pipeline/embed.py') }}
+          key: embeddings-${{ hashFiles('pipeline/generate_sample_data.py', 'pipeline/embed.py', 'pipeline/data/decision_narratives.jsonl') }}
           restore-keys: embeddings-
-      - name: Build the snapshot (generate, embed, GDS, export, finalize, parity)
+      # Narratives come from the committed cache; with the secret set, only decisions whose context
+      # changed are rewritten (and the updated cache is part of the PR).
+      - name: Build the snapshot (generate, narrate, embed, GDS, export, finalize, parity)
         run: make graph-ci
       - name: Tool tests against the new snapshot
         run: npm test
@@ -80,4 +82,5 @@ jobs:
           add-paths: |
             agent/sandbox/workspace
             agent/lib/snapshot.generated.ts
-            apps/web/data
+            apps/web/public/graph
+            pipeline/data

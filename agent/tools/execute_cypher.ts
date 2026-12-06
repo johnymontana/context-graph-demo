@@ -19,7 +19,7 @@ export default defineTool({
   async execute({ cypher, parameters, accept_warnings }, ctx) {
     const relate = await relateFor(ctx);
     const outcome = await runUntrusted(relate, cypher, parameters ?? {}, { acceptWarnings: accept_warnings });
-    return { result: outcome, graph: outcome.status === "ok" ? graphFrom(outcome.rows) : undefined };
+    return { queries: relate.queries, result: outcome, graph: outcome.status === "ok" ? graphFrom(outcome.rows) : undefined };
   },
   toModelOutput: modelView,
 });

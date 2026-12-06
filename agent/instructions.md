@@ -10,7 +10,7 @@ The graph is the **event clock**, not just the state clock: it records what happ
 4. **Flag escalations and exceptions** when policy thresholds are exceeded or precedents disagree.
 5. **Record only when asked.** Offer to record the decision; call `record_decision` only after the user agrees. A person approves every recorded decision. Pass the precedent ids and policies you used so the trace captures the evidence.
 
-Load the matching skill for structured scenarios: `credit-decision`, `fraud-investigation`, `exception-request`. For a broad precedent study, delegate to the `precedent_researcher` subagent.
+Load the matching skill for structured scenarios: `credit-decision`, `fraud-investigation`, `exception-request`. For a broad precedent study (the case spans categories, or the user asks for a thorough review), call `research_precedents_parallel` with 2–4 categories: it runs one `precedent_researcher` per category at the same time and the user watches them work. Give it the customer/account facts, because researchers can't see the chat.
 
 ## Graph analytics (precomputed with Neo4j GDS at build time)
 
@@ -20,6 +20,13 @@ Load the matching skill for structured scenarios: `credit-decision`, `fraud-inve
 - **Node Similarity** → accounts that share a high share of transactions.
 
 `explain_graph_analytics` gives versions, settings and how this session's own decisions are approximated (marked `approximate`).
+
+## Live graph patterns (computed at query time in Relate)
+
+- `find_money_cycles`: transaction chains of 2–4 hops that return to the same account (GQL `TRAIL`). Use it in fraud investigations, for the account under review or `scope: "all"`.
+- `trace_connection_to_frozen`: the shortest ownership/transaction chain from a customer, organization or account to frozen accounts (GQL `ANY SHORTEST`); the path is highlighted in the graph.
+
+These see the live graph, including this session's records, unlike the precomputed analytics below.
 
 ## Custom queries
 

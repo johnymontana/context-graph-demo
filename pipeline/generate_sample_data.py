@@ -40,6 +40,9 @@ NUM_POLICIES = 15
 NUM_SUPPORT_TICKETS = 100
 NUM_ALERTS = 80
 
+# Customers the evals and tests use by name; the planted rings stay away from their accounts.
+PROTECTED_CUSTOMERS = ["Jessica Norris", "John Walsh", "Katherine Miller"]
+
 # Risk distribution
 RISK_DISTRIBUTION = {"low": 0.60, "medium": 0.25, "high": 0.12, "critical": 0.03}
 
@@ -91,9 +94,19 @@ class DataGenerator:
     def clear_database(self):
         """Clear all data from the database."""
         print("Clearing existing data...")
-        with self.driver.session(database=self.database) as session:
-            session.run("MATCH (n) DETACH DELETE n")
-        print("Database cleared.")
+        # Recreate the database rather than DETACH DELETE: deleted internal ids are reused in no fixed
+        # order, and GDS FastRP seeds each node's random vector from its internal id, so a reused-id
+        # database gives different embeddings (and KNN edges) on every rebuild. A fresh database
+        # allocates ids in creation order. Needs Enterprise; Community falls back to DETACH DELETE.
+        try:
+            with self.driver.session(database="system") as session:
+                session.run(f"CREATE OR REPLACE DATABASE `{self.database}` WAIT 120 SECONDS").consume()
+            print("Database recreated.")
+        except Exception as e:
+            print(f"CREATE OR REPLACE DATABASE unavailable ({type(e).__name__}); deleting nodes instead.")
+            with self.driver.session(database=self.database) as session:
+                session.run("MATCH (n) DETACH DELETE n")
+            print("Database cleared.")
 
     def create_constraints_and_indexes(self):
         """Create constraints and indexes."""
@@ -936,6 +949,219 @@ class DataGenerator:
                     )
         print("Created causal chains.")
 
+    def inject_patterns(self):
+        """Plant a few laundering rings: directed money cycles through 3-4 accounts.
+
+        The random transactions above already form thousands of short cycles, so the rings carry a
+        signature a live graph query can pick out: every leg is a wire/online transfer just under the
+        $10,000 reporting threshold, the legs follow each other within hours, and they all fall in
+        the 90 days before the anchor date. Three rings were caught (an alert and a fraud decision
+        each; the first ended in a freeze); the fourth was never flagged, so the agent can discover
+        it by querying.
+
+        Uses its own RNG so the entities generated before (and their names) are unchanged.
+        """
+        from datetime import datetime, timedelta
+
+        print("Injecting laundering rings...")
+        rng = random.Random(SEED * 1000 + 7)
+
+        def rid() -> str:
+            return str(uuid.UUID(int=rng.getrandbits(128), version=4))
+
+        anchor = datetime.fromisoformat(ANCHOR_DATE)
+        with self.driver.session(database=self.database) as session:
+            candidates = session.run(
+                """
+                MATCH (p:Person)-[:OWNS]->(a:Account {status: 'active'})
+                WHERE NOT p.name IN $protected
+                RETURN a.id AS id, a.account_number AS number, p.id AS owner, p.name AS owner_name
+                ORDER BY a.account_number
+                """,
+                protected=PROTECTED_CUSTOMERS,
+            ).data()
+            employees = session.run(
+                "MATCH (e:Employee) WHERE e.department IN ['Compliance', 'Risk'] RETURN e.id AS id ORDER BY e.employee_id"
+            ).data()
+            policies = {
+                r["name"]: r["id"]
+                for r in session.run("MATCH (p:Policy) RETURN p.name AS name, p.id AS id").data()
+            }
+            # One ring per owner: no person appears in two rings.
+            seen_owners: set[str] = set()
+            pool = []
+            for c in rng.sample(candidates, k=len(candidates)):
+                if c["owner"] not in seen_owners:
+                    seen_owners.add(c["owner"])
+                    pool.append(c)
+
+            rings = [
+                {"size": 3, "outcome": "frozen"},
+                {"size": 4, "outcome": "escalated"},
+                {"size": 3, "outcome": "escalated"},
+                {"size": 4, "outcome": "undetected"},
+            ]
+            txn_seq = NUM_TRANSACTIONS
+            alert_seq = NUM_ALERTS
+            for ring_no, ring in enumerate(rings):
+                members = [pool.pop() for _ in range(ring["size"])]
+                start = anchor - timedelta(days=rng.randint(12, 80), hours=rng.randint(0, 23))
+                amount = round(rng.uniform(9600, 9950), 2)
+                when = start
+                legs = []
+                for i, src in enumerate(members):
+                    dst = members[(i + 1) % len(members)]
+                    txn_seq += 1
+                    flagged = ring["outcome"] != "undetected" and i == 0
+                    legs.append(
+                        {
+                            "id": rid(),
+                            "txn_id": f"TXN{str(txn_seq).zfill(10)}",
+                            "amount": amount,
+                            "timestamp": when.isoformat(),
+                            "status": "flagged" if flagged else "completed",
+                            "risk_score": 0.7 if flagged else 0.1,
+                            "channel": rng.choice(["wire", "online"]),
+                            "description": rng.choice(
+                                ["Consulting invoice", "Supplier settlement", "Intercompany loan", "Services retainer"]
+                            )
+                            + f" INV-{rng.randint(1000, 9999)}",
+                            "from_account": src["id"],
+                            "to_account": dst["id"],
+                            "from_number": src["number"],
+                            "to_number": dst["number"],
+                        }
+                    )
+                    # Each hop skims a little and moves on within hours.
+                    amount = round(amount - rng.uniform(40, 160), 2)
+                    when = when + timedelta(hours=rng.randint(3, 20), minutes=rng.randint(0, 59))
+                session.run(
+                    """
+                    UNWIND $legs AS leg
+                    MATCH (from:Account {id: leg.from_account})
+                    MATCH (to:Account {id: leg.to_account})
+                    CREATE (t:Transaction {
+                        id: leg.id, transaction_id: leg.txn_id, type: 'transfer', amount: leg.amount,
+                        currency: 'USD', timestamp: datetime(leg.timestamp), status: leg.status,
+                        channel: leg.channel, description: leg.description, risk_score: leg.risk_score,
+                        source_system: 'Core Banking'
+                    })
+                    CREATE (t)-[:FROM_ACCOUNT]->(from)
+                    CREATE (t)-[:TO_ACCOUNT]->(to)
+                    """,
+                    legs=legs,
+                )
+                self.transaction_ids.extend(leg["id"] for leg in legs)
+                if ring["outcome"] == "undetected":
+                    continue
+
+                path = " -> ".join([leg["from_number"] for leg in legs] + [legs[0]["from_number"]])
+                amounts = ", ".join(f"${leg['amount']:,.2f}" for leg in legs)
+                first_day = datetime.fromisoformat(legs[0]["timestamp"]).strftime("%b %d, %Y")
+                hours = round(
+                    (datetime.fromisoformat(legs[-1]["timestamp"]) - datetime.fromisoformat(legs[0]["timestamp"]))
+                    .total_seconds() / 3600
+                )
+                detected = when + timedelta(hours=rng.randint(2, 30))
+                decided = detected + timedelta(days=rng.randint(1, 6))
+                alert_seq += 1
+                alert_id = rid()
+                decision_id = rid()
+                frozen = ring["outcome"] == "frozen"
+                decision_type = "rejection" if frozen else "escalation"
+                reasoning = (
+                    f"Circular fund flow detected across {len(legs)} accounts: {path}. "
+                    f"Starting {first_day}, {len(legs)} transfers of {amounts} completed the loop within {hours} hours, "
+                    f"each just under the $10,000 reporting threshold and described as invoices or settlements with no "
+                    f"underlying commercial relationship between the account holders. "
+                    + (
+                        "All accounts in the loop frozen under the Account Freeze Protocol pending investigation; "
+                        "SAR filed."
+                        if frozen
+                        else "Escalated to the AML team for enhanced due diligence on all account holders and a "
+                        "possible SAR filing."
+                    )
+                )
+                session.run(
+                    """
+                    MATCH (t:Transaction {id: $trigger_txn})
+                    MATCH (acc:Account {id: $first_account})
+                    MATCH (e:Employee {id: $made_by})
+                    MATCH (pol:Policy {id: $policy})
+                    MATCH (owner:Person {id: $owner})
+                    CREATE (al:Alert {
+                        id: $alert_id, alert_number: $alert_number, alert_type: 'pattern_match',
+                        severity: $severity, status: $alert_status,
+                        description: $alert_description, triggered_at: datetime($detected),
+                        resolved_at: CASE WHEN $frozen THEN datetime($decided) END,
+                        risk_score: $alert_risk, source_system: 'AML'
+                    })
+                    CREATE (al)-[:TRIGGERED_BY]->(t)
+                    CREATE (al)-[:REGARDING]->(acc)
+                    CREATE (al)-[:ASSIGNED_TO]->(e)
+                    CREATE (d:Decision {
+                        id: $decision_id, decision_type: $decision_type, category: 'fraud', status: $status,
+                        decision_timestamp: datetime($decided), reasoning: $reasoning,
+                        reasoning_summary: $summary, confidence_score: $confidence,
+                        risk_factors: ['unusual_pattern', 'multiple_beneficiaries', 'velocity_trigger'],
+                        source_system: 'Compliance'
+                    })
+                    CREATE (d)-[:ABOUT]->(owner)
+                    CREATE (d)-[:MADE_BY]->(e)
+                    CREATE (d)-[:APPLIED_POLICY]->(pol)
+                    CREATE (al)-[:RESOLVED_BY]->(d)
+                    WITH d
+                    UNWIND $accounts AS account_id
+                    MATCH (a:Account {id: account_id})
+                    CREATE (d)-[:ABOUT]->(a)
+                    FOREACH (_ IN CASE WHEN $frozen THEN [1] ELSE [] END | SET a.status = 'frozen')
+                    """,
+                    trigger_txn=legs[0]["id"],
+                    first_account=legs[0]["from_account"],
+                    made_by=rng.choice(employees)["id"],
+                    policy=policies["Account Freeze Protocol" if frozen else "AML Threshold Monitoring"],
+                    owner=members[0]["owner"],
+                    alert_id=alert_id,
+                    alert_number=f"ALT{str(alert_seq).zfill(6)}",
+                    severity="critical" if frozen else "high",
+                    alert_status="resolved" if frozen else "escalated",
+                    alert_description=(
+                        f"Pattern Match alert: circular transfers across {len(legs)} accounts, "
+                        f"each leg just under $10,000, completed within {hours} hours."
+                    ),
+                    detected=detected.isoformat(),
+                    decided=decided.isoformat(),
+                    frozen=frozen,
+                    alert_risk=round(rng.uniform(0.85, 0.98), 3),
+                    decision_id=decision_id,
+                    decision_type=decision_type,
+                    status="rejected" if frozen else "escalated",
+                    reasoning=reasoning,
+                    summary=reasoning[:100] + "...",
+                    confidence=round(rng.uniform(0.86, 0.97), 3),
+                    accounts=[m["id"] for m in members],
+                )
+                self.decision_ids.append(decision_id)
+                self.alert_ids.append(alert_id)
+                print(f"  ring {ring_no + 1}: {path} ({ring['outcome']})")
+            print(f"  ring {len(rings)}: undetected (no alert or decision)")
+
+    def normalize_timestamps(self):
+        """Give every node a created_at derived from its own event time (or the anchor date).
+
+        Server-side datetime() would stamp the build time, which changes the store checksum on
+        every rebuild.
+        """
+        with self.driver.session(database=self.database) as session:
+            session.run(
+                """
+                MATCH (n)
+                SET n.created_at = coalesce(n.decision_timestamp, n.timestamp, n.triggered_at, n.submitted_at,
+                                            datetime($anchor))
+                """,
+                anchor=ANCHOR_DATE,
+            )
+
     def generate_all(self):
         """Generate all sample data."""
         print("\n" + "=" * 50)
@@ -955,6 +1181,8 @@ class DataGenerator:
         self.generate_support_tickets()
         self.create_causal_chains()
         self.connect_organizations()
+        self.inject_patterns()
+        self.normalize_timestamps()
 
         print("\n" + "=" * 50)
         print("DATA GENERATION COMPLETE!")
@@ -971,6 +1199,7 @@ class DataGenerator:
         print(f"  - {NUM_DECISIONS} decisions (with causal chains)")
         print(f"  - {NUM_ALERTS} alerts")
         print(f"  - {NUM_SUPPORT_TICKETS} support tickets")
+        print("  - 4 planted laundering rings (3 caught, 1 undetected)")
         print("\nYou can now run GDS algorithms to generate FastRP embeddings.")
 
 
@@ -979,12 +1208,13 @@ def main() -> None:
 
     from freezegun import freeze_time
 
-    global SEED
+    global SEED, ANCHOR_DATE
     parser = argparse.ArgumentParser(description="Generate the context graph demo data in Neo4j.")
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--anchor", default=ANCHOR_DATE, help="ISO datetime used as 'now' for generated dates")
     args = parser.parse_args()
     SEED = args.seed
+    ANCHOR_DATE = args.anchor
     Faker.seed(args.seed)
     random.seed(args.seed)
 

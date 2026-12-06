@@ -4,6 +4,7 @@
 // `relate serve --http` directly.
 
 import type { RuntimeSandboxSession } from "eve/sandbox";
+import { fromQueryApiPlan, type PlanNode, profilable, type QueryLogEntry, slimNotifications, slimParams } from "./inspect";
 
 export const WRITER_PORT = 7401;
 export const READ_ONLY_PORT = 7402;
@@ -26,6 +27,7 @@ export type QueryResult = {
   fields: string[];
   notifications: Notification[];
   engineMs?: number;
+  plan?: PlanNode;
 };
 
 export type BatchTiming = { roundTripMs: number; serverStarted: boolean; serverStartMs: number };
@@ -121,24 +123,53 @@ function toResult(r: RawResponse): QueryResult {
   const rows: Row[] = (r.body?.data?.values ?? []).map((vals: unknown[]) =>
     Object.fromEntries(fields.map((f, i) => [f, vals[i]])),
   );
-  return { rows, fields, notifications: r.body?.notifications ?? [], engineMs: r.body?.timings?.elapsed_ms };
+  return {
+    rows,
+    fields,
+    notifications: r.body?.notifications ?? [],
+    engineMs: r.body?.timings?.elapsed_ms,
+    plan: fromQueryApiPlan(r.body?.profiledQueryPlan ?? r.body?.queryPlan),
+  };
 }
+
+export type BatchOptions = {
+  /** Run reads as PROFILE (the default) so the query log carries the executed plan; writes never are. */
+  profile?: boolean;
+};
 
 export class Relate {
   lastTiming?: BatchTiming;
+  /** Every statement this client ran, for the UI's query inspector. One client per tool call. */
+  readonly queries: QueryLogEntry[] = [];
   constructor(private readonly transport: Transport) {}
 
   /** Runs statements in order on one server; stops at the first failure. Retries once if retryable. */
-  async batch(port: Port, statements: Statement[]): Promise<QueryResult[]> {
+  async batch(port: Port, statements: Statement[], opts: BatchOptions = {}): Promise<QueryResult[]> {
+    const profiled = statements.map((s) => (opts.profile ?? true) && profilable(s.statement));
+    const sent = statements.map((s, i) => (profiled[i] ? { ...s, statement: `PROFILE ${s.statement}` } : s));
     for (let attempt = 0; ; attempt++) {
       try {
-        const { responses, timing } = await this.transport.exec(port, statements);
+        const { responses, timing } = await this.transport.exec(port, sent);
         this.lastTiming = timing;
         if (responses.length !== statements.length) {
           // rq stops on a curl failure; treat missing responses as a transient failure.
           throw new RelateError(`expected ${statements.length} responses, got ${responses.length}`, "unavailable", true);
         }
-        return responses.map(toResult);
+        const results: QueryResult[] = [];
+        let failure: unknown;
+        responses.forEach((r, i) => {
+          if (failure) return;
+          try {
+            const res = toResult(r);
+            results.push(res);
+            this.log(port, statements[i], profiled[i], timing, statements.length, { res });
+          } catch (e) {
+            failure = e;
+            this.log(port, statements[i], profiled[i], timing, statements.length, { error: e });
+          }
+        });
+        if (failure) throw failure;
+        return results;
       } catch (e) {
         if (attempt === 0 && e instanceof RelateError && e.retryable && port === READ_ONLY_PORT) continue;
         throw e;
@@ -146,9 +177,27 @@ export class Relate {
     }
   }
 
+  private log(port: Port, s: Statement, profiled: boolean, timing: BatchTiming, n: number,
+    out: { res?: QueryResult; error?: unknown }) {
+    const err = out.error as { code?: string; message?: string } | undefined;
+    this.queries.push({
+      seq: this.queries.length + 1,
+      statement: s.statement.trim(),
+      parameters: slimParams(s.parameters),
+      server: port === WRITER_PORT ? "writer" : "read-only",
+      mode: profiled ? "profile" : /^\s*EXPLAIN\b/i.test(s.statement) ? "explain" : "run",
+      rows: out.res?.rows.length ?? 0,
+      engineMs: out.res?.engineMs === undefined ? undefined : Math.round(out.res.engineMs * 1000) / 1000,
+      roundTripMs: Math.round(timing.roundTripMs / Math.max(1, n)),
+      notifications: slimNotifications(out.res?.notifications),
+      plan: out.res?.plan,
+      error: err ? { code: String(err.code ?? "error"), message: String(err.message ?? err).slice(0, 600) } : undefined,
+    });
+  }
+
   /** Trusted, tool-authored read (served by the writer so it sees this session's writes immediately). */
   async read(statement: string, parameters: Params = {}): Promise<Row[]> {
-    return (await this.batch(WRITER_PORT, [{ statement, parameters }]))[0].rows;
+    return (await this.batch(WRITER_PORT, [{ statement, parameters }], { profile: true }))[0].rows;
   }
 
   async write(statement: string, parameters: Params = {}): Promise<Row[]> {
@@ -157,7 +206,7 @@ export class Relate {
 
   /** Model-written Cypher: always the read-only server, which rejects writes. */
   async untrusted(statement: string, parameters: Params = {}): Promise<QueryResult> {
-    return (await this.batch(READ_ONLY_PORT, [{ statement, parameters }]))[0];
+    return (await this.batch(READ_ONLY_PORT, [{ statement, parameters }], { profile: true }))[0];
   }
 }
 
