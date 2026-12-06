@@ -108,7 +108,7 @@ Set these in the Vercel project. Only the first is required:
 The demo is public, so it relies on layered controls:
 
 1. **BotID**:
-   - `apps/web/instrumentation-client.ts` attaches the challenge to `POST /eve/v1/sessions*`.
+   - `apps/web/instrumentation-client.ts` attaches the challenge to `POST /eve/v1/session` and `POST /eve/v1/session/*` (eve's routes are singular).
    - `agent/channels/eve.ts` rejects POSTs that fail `checkBotId()`.
    - `EVE_PUBLIC=false` closes the agent to browsers entirely.
 2. **Per-session budget**:
@@ -117,8 +117,9 @@ The demo is public, so it relies on layered controls:
    - Cost is estimated from token counts (`agent/lib/cost.ts`), because `costUsd` is only reported
      through AI Gateway. Keep the price env vars in line with the model.
 3. **Firewall rate limit**: add one in the Vercel dashboard (Firewall → Rules), for example:
-   - **If** request path starts with `/eve/v1/sessions` **and** method is `POST`;
-   - **then** rate limit 20 requests per 10 minutes per IP, then deny for 10 minutes;
+   - **If** request path starts with `/eve/v1/session` **and** method is `POST` (session creation, prewarm, messages, approvals);
+   - **then** rate limit 20 requests per 10 minutes per IP, then deny for 10 minutes.
+   - The production project has this rule ("Rate limit agent sessions").
 4. **OpenAI project limits**: give the key its own OpenAI project with a monthly budget and a hard
    limit. That is the backstop if everything else fails.
 5. **Sandbox**:
