@@ -249,7 +249,7 @@ export function ChatInterface({
             m.role === "user" ? (
               <UserBubble key={m.id} message={m} />
             ) : (
-              <AssistantMessage key={m.id} message={m} view={agent.view} agents={agent.agents} disabled={resuming} entities={entities}
+              <AssistantMessage key={m.id} message={m} view={agent.view} agents={agent.agents} disabled={resuming || budgetReached} entities={entities}
                 onAnswer={answer} onDecisionSelect={onDecisionSelect} onEntityClick={onEntityClick} onInspect={onInspect} />
             ),
           )}
@@ -421,7 +421,7 @@ function AssistantMessageBody({ message, view, agents, disabled, entities, onAns
           <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={markdown}>{linkEntities(p.text, entities)}</ReactMarkdown>
         </Box>
       ))}
-      {streaming && !tools.some((t) => RUNNING.has(t.state)) && <Spinner size="xs" color="brand.500" mt={1} />}
+      {streaming && !disabled && !tools.some((t) => RUNNING.has(t.state)) && <Spinner size="xs" color="brand.500" mt={1} />}
     </Box>
   );
 }
