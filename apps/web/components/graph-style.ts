@@ -39,7 +39,7 @@ export const LABEL_DESCRIPTIONS: Record<string, string> = {
 // Large enough that the canvas renderer's in-node captions stay readable when a graph is fitted.
 export const SIZES: Record<string, number> = {
   Decision: 40, Person: 38, Organization: 38, Account: 34, Transaction: 24, Policy: 34, Employee: 30,
-  Alert: 28, SupportTicket: 28, DecisionCommunity: 42, AccountCommunity: 42, AgentSession: 36, ToolCall: 22,
+  Alert: 28, SupportTicket: 28, DecisionCommunity: 44, AccountCommunity: 44, AgentSession: 40, ToolCall: 26,
 };
 
 export const COMMUNITY_PALETTE = ["#2563EB", "#EA580C", "#16A34A", "#DB2777", "#7C3AED", "#CA8A04",
@@ -77,7 +77,7 @@ export function displayName(n: GraphNode): string {
   if (label === "Decision") return humanize(String(p.decision_type ?? "decision"));
   // Community nodes keep their number in `id`; decisions and accounts carry it as `community_id`.
   if (label === "DecisionCommunity" || label === "AccountCommunity") return `Community ${p.community_id ?? p.id ?? ""}`.trim();
-  if (label === "AgentSession") return "This conversation";
+  if (label === "AgentSession") return "This chat";
   if (label === "ToolCall") return humanize(String(p.name ?? "Tool call").replace(/^.*\./, ""));
   if (label === "Transaction") return String(p.transaction_id ?? "Transaction");
   return String(p.name ?? p.account_number ?? p.alert_number ?? p.ticket_number ?? p.title ?? p.id ?? label);
@@ -103,6 +103,8 @@ export function captionsFor(g: GraphData): Map<string, string> {
       c = `${humanize(String(p.decision_type ?? "decision"))}${subject ? ` · ${subject}` : ""}`;
     } else if (label === "Transaction") c = [money(p.amount), p.status === "flagged" ? "⚑" : ""].filter(Boolean).join(" ") || "Txn";
     else if (label === "Person" || label === "Employee") c = shortName(displayName(n));
+    // "Community" is too wide for an in-node caption: NVL would hyphenate and cut it.
+    else if (label === "DecisionCommunity" || label === "AccountCommunity") c = displayName(n).replace("Community", "Cluster");
     else if (label === "Account") c = `${String(p.account_number ?? "Account")}${p.status === "frozen" ? " ❄" : ""}`;
     else c = displayName(n);
     if (p.source === "agent") c = `★ ${c}`;
