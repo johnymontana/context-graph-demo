@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Box, Button, Flex, HStack, Table, Text, Textarea, VStack } from "@chakra-ui/react";
 import { LuPlay, LuShare2 } from "react-icons/lu";
-import { type ConsoleResult, runCypher, useGraphEngineStatus } from "@/lib/graph-engine";
+import { type ConsoleResult, runCypher, startGraphEngine, useGraphEngineStatus } from "@/lib/graph-engine";
 import type { GraphData } from "@/lib/api";
 import { QueryCard } from "./QueryInspector";
 
@@ -62,6 +62,7 @@ export function CypherConsole({ seed, onShowGraph }: { seed: ConsoleSeed | null;
   }, [text, params]);
 
   useEffect(() => {
+    if (seed && engine.state === "idle") startGraphEngine();
     if (seed && engine.state === "ready") void run(seed.statement);
     // Run once per seed, when the engine is ready.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -77,13 +78,20 @@ export function CypherConsole({ seed, onShowGraph }: { seed: ConsoleSeed | null;
         {EXAMPLES.map((e) => <Button key={e.label} size="2xs" variant="outline" onClick={() => { setText(e.q); setParams("{}"); }}>{e.label}</Button>)}
       </HStack>
       <Textarea value={text} onChange={(e) => setText(e.target.value)} fontFamily="mono" fontSize="xs" rows={7} spellCheck={false}
-        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void run(); } }} />
+        aria-label="Cypher query"
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && engine.state === "ready") { e.preventDefault(); void run(); } }} />
       <Flex gap={2} align="start">
         <Textarea value={params} onChange={(e) => setParams(e.target.value)} fontFamily="mono" fontSize="2xs" rows={2} flex={1}
-          placeholder='Parameters as JSON, e.g. {"name": "Jessica Norris"}' spellCheck={false} />
-        <Button size="sm" colorPalette="brand" onClick={() => void run()} loading={running} disabled={engine.state !== "ready"}>
-          <LuPlay /> Run
-        </Button>
+          aria-label="Query parameters (JSON)" placeholder='Parameters as JSON, e.g. {"name": "Jessica Norris"}' spellCheck={false} />
+        {engine.state === "idle" ? (
+          <Button size="sm" colorPalette="brand" onClick={startGraphEngine} title="Downloads the graph and loads it in this tab">
+            <LuPlay /> Load graph
+          </Button>
+        ) : (
+          <Button size="sm" colorPalette="brand" onClick={() => void run()} loading={running} disabled={engine.state !== "ready"}>
+            <LuPlay /> Run
+          </Button>
+        )}
       </Flex>
       <Text fontSize="2xs" color="fg.subtle">⌘/Ctrl + Enter to run</Text>
       {error && <Text fontSize="xs" color="red.500">{error}</Text>}

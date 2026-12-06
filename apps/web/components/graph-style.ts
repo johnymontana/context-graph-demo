@@ -31,8 +31,9 @@ export const LABEL_DESCRIPTIONS: Record<string, string> = {
   SupportTicket: "Customer support case",
   DecisionCommunity: "Leiden community of decisions",
   AccountCommunity: "Leiden community of accounts",
-  AgentSession: "This conversation (recorded decisions)",
-  ToolCall: "Evidence the agent gathered",
+  AgentSession: "This conversation: the decisions it recorded",
+  ToolCall: "A tool call the agent cited as evidence",
+  GraphBuild: "How this snapshot was built (Neo4j GDS run)",
 };
 
 // Large enough that the canvas renderer's in-node captions stay readable when a graph is fitted.
@@ -74,7 +75,10 @@ export function displayName(n: GraphNode): string {
   const p = n.properties;
   const label = n.labels[0] ?? "";
   if (label === "Decision") return humanize(String(p.decision_type ?? "decision"));
-  if (label === "DecisionCommunity" || label === "AccountCommunity") return `Community ${p.community_id ?? ""}`.trim();
+  // Community nodes keep their number in `id`; decisions and accounts carry it as `community_id`.
+  if (label === "DecisionCommunity" || label === "AccountCommunity") return `Community ${p.community_id ?? p.id ?? ""}`.trim();
+  if (label === "AgentSession") return "This conversation";
+  if (label === "ToolCall") return humanize(String(p.name ?? "Tool call").replace(/^.*\./, ""));
   if (label === "Transaction") return String(p.transaction_id ?? "Transaction");
   return String(p.name ?? p.account_number ?? p.alert_number ?? p.ticket_number ?? p.title ?? p.id ?? label);
 }

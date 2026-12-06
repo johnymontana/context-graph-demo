@@ -36,26 +36,33 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
   const [loading, setLoading] = useState(false);
   const [manifest, setManifest] = useState<Record<string, any> | null>(null);
   const [ontology, setOntology] = useState<{ version?: string; schema?: string; source?: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  // Load schema when drawer opens
+  // Load schema when drawer opens (and again on Retry)
   useEffect(() => {
-    if (open && !schemaData) {
-      setLoading(true);
-      getGraphSchema()
-        .then((schema) => {
-          const data = schemaToGraphData(schema);
-          setSchemaData(data);
-          setManifest(schema.manifest ?? null);
-          setOntology(schema.ontology?.schema ? { version: schema.ontology.version, schema: schema.ontology.schema, source: schema.ontology_source } : null);
-        })
-        .catch((error) => {
-          console.error("Failed to load graph schema:", error);
-        })
-        .finally(() => {
-          setLoading(false);
-        });
-    }
-  }, [open, schemaData]);
+    if (!open || schemaData) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    getGraphSchema()
+      .then((schema) => {
+        if (cancelled) return;
+        const data = schemaToGraphData(schema);
+        setSchemaData(data);
+        setManifest(schema.manifest ?? null);
+        setOntology(schema.ontology?.schema ? { version: schema.ontology.version, schema: schema.ontology.schema, source: schema.ontology_source } : null);
+      })
+      .catch((e) => {
+        console.error("Failed to load graph schema:", e);
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, attempt]);
 
   return (
     <Drawer.Root
@@ -313,16 +320,19 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
                         showLegend={false}
                       />
                     ) : (
-                      <Box
-                        h="100%"
-                        display="flex"
-                        alignItems="center"
-                        justifyContent="center"
-                      >
-                        <Text color="fg.muted">
-                          Failed to load schema. Please try again.
+                      <VStack h="100%" justify="center" gap={2} p={4}>
+                        <Text color="fg.muted" textAlign="center">
+                          Failed to load the schema.
                         </Text>
-                      </Box>
+                        {error && (
+                          <Text fontSize="xs" color="fg.muted" textAlign="center" lineClamp={3}>
+                            {error}
+                          </Text>
+                        )}
+                        <Button size="sm" variant="outline" onClick={() => setAttempt((a) => a + 1)}>
+                          Retry
+                        </Button>
+                      </VStack>
                     )}
                   </Box>
                 </Box>

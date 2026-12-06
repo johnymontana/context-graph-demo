@@ -8,7 +8,9 @@
 // Node/relationship ids are the snapshot's elementIds (kept as __eid), so ids from agent tool
 // results and from this engine refer to the same nodes.
 
-import { initWasm, isComplete, loadSnapshot, PREVIEW, RelateDb, storeKey } from "./load-snapshot";
+import { isWasmTrap } from "@relate/relate-wasm/trap.js";
+import { dropStaleStores, initWasm, isComplete, loadSnapshot, PREVIEW, RelateDb, storeKey } from "./load-snapshot";
+import { fetchJson, schemaFromOntology } from "../lib/schema";
 import * as Q from "../../../agent/lib/queries";
 import { graphFrom } from "../../../agent/lib/graph";
 import { fromWasmPlan, profilable, type QueryLogEntry, slimNotifications, slimParams } from "../../../agent/lib/inspect";
@@ -20,7 +22,8 @@ type WasmNode = { kind: "node"; id: number; labels: string[]; properties: Record
 type WasmRel = { kind: "relationship"; id: number; type: string; start_node: number; end_node: number; properties: Record<string, unknown> };
 
 export type EngineStatus = {
-  state: "loading" | "ready" | "error";
+  /** "idle": the page has not started the engine yet (small screens wait for the Graph or Details tab). */
+  state: "idle" | "loading" | "ready" | "error";
   phase?: string;
   source?: "network" | "opfs";
   persisted?: boolean;
@@ -130,6 +133,8 @@ async function load() {
     relationships: Number(counts.rels),
     vectors: Number(counts.vectors),
   });
+  // Copies left by earlier snapshots or engine versions are never opened again.
+  void dropStaleStores(key);
 }
 
 const ready = load().catch((e) => {
@@ -139,7 +144,8 @@ const ready = load().catch((e) => {
 
 // --- Operations --------------------------------------------------------------------------------
 
-const WRITE = /\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|LOAD\s+CSV|FOREACH)\b/i;
+// The same fence as the agent's execute_cypher (agent/lib/cypher.ts), procedures that write included.
+const WRITE = /\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|LOAD\s+CSV|FOREACH)\b|\bCALL\s+(db\.(create|index\.fulltext\.create|ontology\.(set|drop|apply))|dbms\.|apoc\.)/i;
 const ROW_CAP = 200;
 
 const ops: Record<string, (args: any) => unknown> = {
@@ -151,6 +157,9 @@ const ops: Record<string, (args: any) => unknown> = {
     query(Q.RELATIONSHIPS_BETWEEN, { ids: (ids as string[]).slice(0, 500) }).map((r: any) => ({
       id: r.r.elementId, type: r.r.type, startNodeId: r.r.startNodeElementId, endNodeId: r.r.endNodeElementId, properties: r.r.properties,
     })),
+
+  /** One decision in full (the trace's causes, effects and lookalikes only carry a summary). */
+  decision: ({ id }) => (query(Q.DECISION_DETAIL, { id })[0]?.decision as Row | undefined) ?? null,
 
   trace: ({ id, depth = 2 }) => {
     const similar = query(Q.SIMILAR_DECISIONS, { id, limit: 5 });
@@ -179,7 +188,7 @@ const ops: Record<string, (args: any) => unknown> = {
 
   /** The schema drawer: drawn from the graph's ontology (Neo4j Ontology Graph Spec), read back from Relate. */
   schema: async () => {
-    const manifest: any = await fetch("/graph/manifest.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+    const manifest = await fetchJson("/graph/manifest.json");
     let ontology: any = {};
     let ontologySource = "CALL db.ontology.get('json')";
     try {
@@ -189,35 +198,10 @@ const ops: Record<string, (args: any) => unknown> = {
       /* not stored (old cache): fall back to the file */
     }
     if (!ontology.nodes) {
-      ontology = await fetch("/graph/ontology.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+      ontology = await fetchJson("/graph/ontology.json");
       ontologySource = "/graph/ontology.json";
     }
-    const nodes = Object.entries<any>(ontology.nodes ?? {});
-    const labelOf = (id: string) => {
-      const n = ontology.nodes?.[id];
-      return n?.labels?.identifier ?? n?.label ?? id;
-    };
-    const rels = Object.values<any>(ontology.relationships ?? {});
-    const count = (x: any) => Number(x?.extensions?.custom?.count ?? 0);
-    return {
-      node_labels: nodes.map(([id]) => labelOf(id)),
-      node_counts: Object.fromEntries(nodes.map(([id, n]) => [labelOf(id), count(n)])),
-      relationship_types: [...new Set(rels.map((r) => r.type as string))],
-      relationship_counts: manifest.relationship_counts ?? {},
-      relationship_patterns: rels.map((r) => ({
-        from_label: labelOf(r.from.node), rel_type: r.type, to_label: labelOf(r.to.node), count: count(r),
-      })),
-      property_keys: [...new Set(nodes.flatMap(([, n]) => Object.keys(n.properties ?? {})))].sort(),
-      indexes: nodes.flatMap(([id, n]) => Object.values<any>(n.extensions?.indexes ?? {}).map((i) => ({
-        name: i.name, type: i.type, labels_or_types: i.labels ?? [labelOf(id)], properties: i.properties ?? [], state: "ONLINE",
-      }))),
-      constraints: nodes.flatMap(([id, n]) => Object.entries<any>(n.constraints ?? {}).map(([cid, c]) => ({
-        name: c.name ?? cid, type: c.type, labels_or_types: [labelOf(id)], properties: c.properties ?? [],
-      }))),
-      ontology,
-      ontology_source: ontologySource,
-      manifest,
-    };
+    return schemaFromOntology(ontology, manifest, ontologySource);
   },
 
   /** The Cypher console: read-only, profiled, with plan and notifications. */
@@ -253,15 +237,20 @@ function run(statement: string, params: Row) {
   return { rows, columns: r.columns ?? [], truncated: r.rows.length > ROW_CAP, graph: graphFrom(rows), inspect: entry };
 }
 
+// A trapped WebAssembly instance (a panic, stack exhaustion) cannot run another statement: results
+// say so, and the page replaces this worker.
+let trapped = false;
+
 self.onmessage = async (ev: MessageEvent<{ id: number; op: string; args?: unknown }>) => {
   const { id, op, args } = ev.data;
-  if (op === "status") return post({ type: "status", status });
   try {
+    if (trapped) throw new Error("The graph engine stopped after an internal error.");
     await ready;
     const fn = ops[op];
     if (!fn) throw new Error(`unknown op ${op}`);
     post({ type: "result", id, ok: true, value: await fn(args ?? {}) });
   } catch (e) {
-    post({ type: "result", id, ok: false, error: e instanceof Error ? e.message : String(e) });
+    if (isWasmTrap(e)) trapped = true;
+    post({ type: "result", id, ok: false, trap: trapped, error: e instanceof Error ? e.message : String(e) });
   }
 };

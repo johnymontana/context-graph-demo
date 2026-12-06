@@ -5,7 +5,7 @@
 // inspector, or the Cypher console. On small screens the three become tabs.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Badge, Box, Button, CloseButton, Flex, HStack, IconButton, Menu, Portal, Spinner, Tabs, Text } from "@chakra-ui/react";
+import { Badge, Box, Button, CloseButton, Flex, HStack, IconButton, Menu, Popover, Portal, Spinner, Tabs, Text } from "@chakra-ui/react";
 import { LuDatabase, LuMenu, LuMessageSquare, LuMoon, LuNetwork, LuPanelLeftClose, LuPanelLeftOpen, LuPlus, LuSquareTerminal, LuSun, LuZap } from "react-icons/lu";
 import { useTheme } from "next-themes";
 import dynamic from "next/dynamic";
@@ -33,6 +33,9 @@ function graphNodeToDecision(node: GraphNode): Decision {
   };
 }
 
+/** The visitor asked for reduced data use (Save-Data). */
+const saveData = () => !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+
 const ContextGraphView = dynamic(() => import("@/components/ContextGraphView").then((m) => m.ContextGraphView), { ssr: false });
 
 type Panel = "trace" | "inspector" | "console";
@@ -58,8 +61,16 @@ export function Workspace({ sessionId }: { sessionId?: string }) {
   const [mobileTab, setMobileTab] = useState<MobileTab>("chat");
   const [aboutOpen, setAboutOpen] = useState(false);
 
+  // The in-browser graph engine downloads and loads the whole snapshot. Large screens show the graph
+  // at once, so start it on mount; small screens wait until the Graph or Details tab is opened, and
+  // with Save-Data on it starts only when something needs it (expand, trace, console, schema).
+  const [engineWanted, setEngineWanted] = useState(false);
   useEffect(() => {
-    startGraphEngine();
+    if (saveData()) return;
+    if (window.matchMedia("(min-width: 62em)").matches || mobileTab !== "chat") setEngineWanted(true);
+  }, [mobileTab]);
+
+  useEffect(() => {
     const w = Number(localStorage.getItem("cg-chat-width"));
     if (w >= 320 && w <= 760) setChatWidth(w);
     if (sessionId || localStorage.getItem("cg-about-seen")) return;
@@ -72,10 +83,12 @@ export function Workspace({ sessionId }: { sessionId?: string }) {
 
   // Start with the most influential decisions until the agent shows something (answered in the browser).
   useEffect(() => {
+    if (!engineWanted) return;
+    startGraphEngine();
     let cancelled = false;
     getSampleGraph().then((g) => { if (!cancelled) setGraphData((cur) => cur ?? g); }).catch((e) => console.error("sample graph", e));
     return () => { cancelled = true; };
-  }, []);
+  }, [engineWanted]);
 
   const openPanel = useCallback((p: Panel) => {
     setPanel(p);
@@ -87,12 +100,17 @@ export function Workspace({ sessionId }: { sessionId?: string }) {
     openPanel("trace");
   }, [openPanel]);
 
-  const handleGraphUpdate = useCallback((g: GraphData) => setGraphData(g), []);
+  // A new graph from the agent replaces what was selected: don't keep sending a node that's gone.
+  const handleGraphUpdate = useCallback((g: GraphData) => {
+    setGraphData(g);
+    setSelectedNode(null);
+  }, []);
   const handleHighlight = useCallback((ids: string[]) => setHighlight(ids), []);
 
   const handleNodeClick = useCallback((_id: string, _labels: string[], node?: GraphNode) => {
     setSelectedNode((cur) => (node && cur?.id !== node.id ? node : null));
   }, []);
+  const clearSelection = useCallback(() => setSelectedNode(null), []);
 
   const handleDecisionNodesChange = useCallback((nodes: GraphNode[]) => setGraphDecisions(nodes.map(graphNodeToDecision)), []);
   const handleDecisionNodeClick = useCallback((node: GraphNode) => handleDecisionSelect(graphNodeToDecision(node)), [handleDecisionSelect]);
@@ -117,6 +135,7 @@ export function Workspace({ sessionId }: { sessionId?: string }) {
 
   const showConsoleGraph = useCallback((g: GraphData) => {
     setGraphData(g);
+    setSelectedNode(null);
     setHighlight([]);
     setMobileTab("graph");
   }, []);
@@ -141,7 +160,8 @@ export function Workspace({ sessionId }: { sessionId?: string }) {
             </HStack>
           </HStack>
           <Box flex={1} minH={0}>
-            <ChatInterface key={sessionId ?? "new"} sessionId={sessionId} selectedNode={selectedNode} onDecisionSelect={handleDecisionSelect}
+            <ChatInterface key={sessionId ?? "new"} sessionId={sessionId} selectedNode={selectedNode} onClearSelection={clearSelection}
+              onDecisionSelect={handleDecisionSelect}
               onGraphUpdate={handleGraphUpdate} onHighlight={handleHighlight} onEntityClick={handleEntityClick} onInspect={handleInspect} />
           </Box>
         </Flex>
@@ -156,7 +176,8 @@ export function Workspace({ sessionId }: { sessionId?: string }) {
             </IconButton>
           )}
           <ContextGraphView graphData={graphData} highlightIds={highlight} focusNodeId={focus.id} focusSeq={focus.seq}
-            onNodeClick={handleNodeClick} onDecisionNodesChange={handleDecisionNodesChange} onDecisionNodeClick={handleDecisionNodeClick} />
+            onNodeClick={handleNodeClick} onSelectionClear={clearSelection} onDecisionNodesChange={handleDecisionNodesChange}
+            onDecisionNodeClick={handleDecisionNodeClick} />
           {!panel && graphDecisions.length > 0 && (
             <Button position="absolute" top={3} right={3} zIndex={9} size="xs" variant="surface" display={{ base: "none", lg: "inline-flex" }}
               onClick={() => openPanel("trace")}>
@@ -203,18 +224,34 @@ export function Workspace({ sessionId }: { sessionId?: string }) {
   );
 }
 
+const MIN_CHAT = 320;
+const MAX_CHAT = 760;
+
 function ResizeHandle({ width, onChange }: { width: number; onChange: (w: number) => void }) {
   const start = useRef<{ x: number; w: number } | null>(null);
   return (
     <Box display={{ base: "none", lg: "block" }} w="6px" ml="-3px" mr="-3px" zIndex={15} cursor="col-resize" position="relative"
-      _hover={{ bg: "brand.400/40" }} transition="background 0.15s" title="Drag to resize"
+      _hover={{ bg: "brand.400/40" }} _focusVisible={{ bg: "brand.400/60", outline: "none" }} transition="background 0.15s"
+      title="Drag, or use the arrow keys, to resize"
+      role="separator" aria-orientation="vertical" aria-label="Resize chat" tabIndex={0}
+      aria-valuenow={width} aria-valuemin={MIN_CHAT} aria-valuemax={MAX_CHAT}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? 80 : 24;
+        const next = e.key === "ArrowLeft" ? width - step : e.key === "ArrowRight" ? width + step
+          : e.key === "Home" ? MIN_CHAT : e.key === "End" ? MAX_CHAT : null;
+        if (next === null) return;
+        e.preventDefault();
+        const w = Math.min(MAX_CHAT, Math.max(MIN_CHAT, next));
+        onChange(w);
+        localStorage.setItem("cg-chat-width", String(w));
+      }}
       onPointerDown={(e) => {
         start.current = { x: e.clientX, w: width };
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => {
         if (!start.current) return;
-        onChange(Math.min(760, Math.max(320, start.current.w + e.clientX - start.current.x)));
+        onChange(Math.min(MAX_CHAT, Math.max(MIN_CHAT, start.current.w + e.clientX - start.current.x)));
       }}
       onPointerUp={() => {
         start.current = null;
@@ -278,9 +315,36 @@ function ThemeToggle() {
   );
 }
 
+/** A badge that explains itself on click (readable on touch screens, not only on hover). */
+function Explained({ detail, children }: { detail: React.ReactNode; children: React.ReactElement }) {
+  return (
+    <Popover.Root positioning={{ placement: "bottom-start" }}>
+      <Popover.Trigger asChild>{children}</Popover.Trigger>
+      <Portal>
+        <Popover.Positioner>
+          <Popover.Content maxW="340px">
+            <Popover.Arrow><Popover.ArrowTip /></Popover.Arrow>
+            <Popover.Body fontSize="xs">{detail}</Popover.Body>
+          </Popover.Content>
+        </Popover.Positioner>
+      </Portal>
+    </Popover.Root>
+  );
+}
+
 function EngineBadge() {
   const s = useGraphEngineStatus();
-  if (s.state === "error") return <Badge colorPalette="red" variant="subtle" title={s.error}>Browser graph unavailable</Badge>;
+  if (s.state === "idle") return null;
+  if (s.state === "error") {
+    return (
+      <Explained detail={<>
+        <Text mb={1}>The graph engine (Relate, WebAssembly) couldn&apos;t run in this browser, so expanding nodes, the decision trace and the Cypher console are unavailable. The chat still works.</Text>
+        <Text color="fg.muted" fontFamily="mono" wordBreak="break-word">{s.error}</Text>
+      </>}>
+        <Badge as="button" colorPalette="red" variant="subtle" cursor="pointer" aria-label="Browser graph unavailable: show why">Browser graph unavailable</Badge>
+      </Explained>
+    );
+  }
   if (s.state === "loading") {
     return (
       <HStack gap={1.5} px={2} py={0.5} borderRadius="full" bg="bg.subtle" display={{ base: "none", sm: "flex" }}>
@@ -294,12 +358,14 @@ function EngineBadge() {
     (s.source === "opfs" ? `Reopened from this browser's storage (OPFS) in ${secs} s.` : `Downloaded ${((s.bytes ?? 0) / 1e6).toFixed(1)} MB and loaded in ${secs} s${s.persisted ? "; cached in OPFS for next time" : ""}.`) +
     " Graph browsing, the decision trace and the console run here, not on the server.";
   return (
-    <HStack gap={1.5} px={2.5} py={1} borderRadius="full" borderWidth="1px" borderColor="green.400/50" bg="green.500/10" title={detail} cursor="help"
-      display={{ base: "none", sm: "flex" }}>
-      <Box color="green.500"><LuZap size={12} /></Box>
-      <Text fontSize="2xs" fontWeight="medium" color={{ base: "green.700", _dark: "green.300" }} whiteSpace="nowrap">
-        Graph running in your browser · {secs} s{s.source === "opfs" ? " · cached" : ""}
-      </Text>
-    </HStack>
+    <Explained detail={detail}>
+      <HStack as="button" gap={1.5} px={2.5} py={1} borderRadius="full" borderWidth="1px" borderColor="green.400/50" bg="green.500/10" title={detail}
+        cursor="pointer" display={{ base: "none", sm: "flex" }}>
+        <Box color="green.500"><LuZap size={12} /></Box>
+        <Text as="span" fontSize="2xs" fontWeight="medium" color={{ base: "green.700", _dark: "green.300" }} whiteSpace="nowrap">
+          Graph running in your browser · {secs} s{s.source === "opfs" ? " · cached" : ""}
+        </Text>
+      </HStack>
+    </Explained>
   );
 }

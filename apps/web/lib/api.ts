@@ -1,6 +1,7 @@
 // Explorer lookups over the same snapshot the agent uses, answered by Relate (WASM) in a browser
 // worker. The chat itself talks to the eve agent through useEveAgent, not through this module.
-import { call } from "./graph-engine";
+import { call, engineStarted } from "./graph-engine";
+import { fetchJson, schemaFromOntology } from "./schema";
 
 // Types
 export interface GraphNode {
@@ -28,25 +29,13 @@ export interface Decision {
   category: string;
   reasoning: string;
   reasoning_summary?: string;
-  outcome?: string;
-  confidence?: number;
   confidence_score?: number;
   risk_factors: string[];
   timestamp?: string;
   decision_timestamp?: string;
   made_by?: string;
+  policies?: string[];
   status: string;
-  source_system?: string;
-  target_types?: string[];
-}
-
-export interface Customer {
-  id: string;
-  first_name: string;
-  last_name: string;
-  email: string;
-  risk_score: number;
-  customer_since: string;
 }
 
 export interface SimilarDecision {
@@ -72,28 +61,12 @@ export interface RelationshipPattern {
 export interface GraphSchema {
   node_labels: string[];
   node_counts: Record<string, number>;
-  relationship_types: string[];
-  relationship_counts: Record<string, number>;
   relationship_patterns: RelationshipPattern[];
-  property_keys: string[];
-  indexes: Array<{
-    name: string;
-    type: string;
-    labels_or_types: string[];
-    properties: string[];
-    state: string;
-  }>;
   /** The graph's ontology, a Neo4j Ontology Graph Spec document. */
   ontology?: Record<string, any>;
   /** Where the ontology came from: Relate's db.ontology.get() in the browser, or the file. */
   ontology_source?: string;
   manifest?: Record<string, any>;
-  constraints: Array<{
-    name: string;
-    type: string;
-    labels_or_types: string[];
-    properties: string[];
-  }>;
 }
 
 
@@ -103,7 +76,11 @@ export async function getSampleGraph(): Promise<GraphData> {
 }
 
 export async function getGraphSchema(): Promise<GraphSchema> {
-  return call("schema");
+  if (engineStarted()) return call("schema");
+  // Not started (a small screen still on the chat tab): the static files are enough for the drawer.
+  const [ontology, manifest] = await Promise.all([fetchJson("/graph/ontology.json"), fetchJson("/graph/manifest.json")]);
+  if (!ontology.nodes) throw new Error("The graph's ontology could not be loaded.");
+  return schemaFromOntology(ontology, manifest, "/graph/ontology.json");
 }
 
 export async function expandNode(nodeId: string, limit = 40): Promise<GraphData> {
@@ -112,6 +89,13 @@ export async function expandNode(nodeId: string, limit = 40): Promise<GraphData>
 
 export async function getRelationshipsBetween(nodeIds: string[]): Promise<GraphRelationship[]> {
   return call("relationshipsBetween", { ids: nodeIds });
+}
+
+/** One decision in full, or null when the browser's snapshot doesn't have it (recorded in the agent's sandbox). */
+export async function getDecision(decisionId: string): Promise<Decision | null> {
+  const d = await call<(Partial<Decision> & { id: string }) | null>("decision", { id: decisionId });
+  return d ? { ...d, decision_type: d.decision_type ?? "unknown", category: d.category ?? "unknown", reasoning: d.reasoning ?? "",
+    risk_factors: d.risk_factors ?? [], status: d.status ?? "", timestamp: d.decision_timestamp } : null;
 }
 
 export async function getDecisionTrace(

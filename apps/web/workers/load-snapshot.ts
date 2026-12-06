@@ -17,9 +17,31 @@ export function execOn(db: RelateDb) {
 let initialized: Promise<unknown> | undefined;
 export const initWasm = () => (initialized ??= init({ module_or_path: "/relate/relate_bg.wasm" }));
 
+const STORE_PREFIX = "ctxgraph-";
+// Set by next.config.ts from the installed package: a new engine version gets a fresh store.
+const ENGINE_VERSION = (process.env.NEXT_PUBLIC_RELATE_WASM_VERSION ?? "0").replace(/[^A-Za-z0-9]/g, "");
+
+/** The OPFS store name: the snapshot hash plus the engine version. */
 export async function storeKey(): Promise<string> {
   const manifest = await fetch("/graph/manifest.json").then((r) => r.json()).catch(() => ({}));
-  return `ctxgraph-${String(manifest.store_sha256 ?? manifest.built_at ?? "dev").replace(/[^A-Za-z0-9]/g, "").slice(0, 16)}`;
+  const snapshot = String(manifest.store_sha256 ?? manifest.built_at ?? "dev").replace(/[^A-Za-z0-9]/g, "").slice(0, 16);
+  return `${STORE_PREFIX}${snapshot}-r${ENGINE_VERSION}`;
+}
+
+/** Deletes the OPFS stores of other snapshots and engine versions (relate-wasm keeps them in relate/<name>/). */
+export async function dropStaleStores(keep: string) {
+  try {
+    const base = await (await navigator.storage.getDirectory()).getDirectoryHandle("relate");
+    const names: string[] = [];
+    for await (const name of (base as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name);
+    for (const name of names) {
+      if (!name.startsWith(STORE_PREFIX) || name === keep) continue;
+      // Another tab still on an old version holds its files open: that one goes on a later visit.
+      await base.removeEntry(name, { recursive: true }).catch(() => {});
+    }
+  } catch {
+    // No OPFS, or nothing stored yet.
+  }
 }
 
 export const isComplete = (db: RelateDb) => Number(execOn(db)(`MATCH (m:${MARKER}) RETURN count(m) AS n`).rows[0]?.n ?? 0) > 0;

@@ -47,6 +47,10 @@ const config = defineConfig({
         'border.default': {
           value: { _light: '{colors.gray.200}', _dark: '#273145' },
         },
+        // Darker than Chakra's default (gray.400 on white is ~2.5:1): the app sets small hints in it.
+        'fg.subtle': {
+          value: { _light: '{colors.gray.500}', _dark: '{colors.gray.400}' },
+        },
       },
     },
   },

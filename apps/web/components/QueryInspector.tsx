@@ -5,7 +5,7 @@
 // (execute_cypher) it shows the repair loop: query → EXPLAIN warning → corrected query.
 
 import { Fragment, useState } from "react";
-import { Badge, Box, Button, Code, Collapsible, Flex, HStack, Text, VStack } from "@chakra-ui/react";
+import { Badge, Box, Button, Code, Flex, HStack, Text, VStack } from "@chakra-ui/react";
 import { LuChevronDown, LuChevronRight, LuPlay, LuTriangleAlert, LuWrench } from "react-icons/lu";
 import type { PlanNode, QueryLogEntry } from "../../../agent/lib/inspect";
 
@@ -83,7 +83,9 @@ export function QueryCard({ q, onRun, defaultOpen = false }: { q: QueryLogEntry;
   const firstLine = q.statement.split("\n").find((l) => l.trim()) ?? "";
   return (
     <Box borderWidth="1px" borderColor={q.error ? "red.300" : "border.default"} borderRadius="lg" overflow="hidden">
-      <Flex px={3} py={2} gap={2} align="center" cursor="pointer" onClick={() => setOpen((o) => !o)} bg="bg.surface" _hover={{ bg: "bg.subtle" }}>
+      <Flex as="button" w="100%" textAlign="left" aria-expanded={open} px={3} py={2} gap={2} align="center" cursor="pointer"
+        onClick={() => setOpen((o) => !o)} bg="bg.surface" _hover={{ bg: "bg.subtle" }}
+        _focusVisible={{ outline: "2px solid", outlineColor: "brand.500", outlineOffset: "-2px" }}>
         {open ? <LuChevronDown /> : <LuChevronRight />}
         <Text fontSize="xs" fontFamily="mono" flex={1} lineClamp={1}>{firstLine.trim()}</Text>
         {q.notifications.some((n) => n.severity === "WARNING") && <Badge size="xs" colorPalette="orange">warning</Badge>}
@@ -126,7 +128,7 @@ export function QueryInspector({ target, onRun }: { target: InspectorTarget | nu
   if (!target) {
     return (
       <Box p={6} textAlign="center">
-        <Text fontSize="sm" color="fg.muted">Click <b>Show query</b> on any step of an answer to see the Cypher it ran, Relate&apos;s plan, engine time and suggestions.</Text>
+        <Text fontSize="sm" color="fg.muted">Click <b>Query</b> next to any step of an answer to see the Cypher it ran, Relate&apos;s plan, engine time and suggestions.</Text>
       </Box>
     );
   }
@@ -170,14 +172,5 @@ function RepairLoop({ attempts, onRun }: { attempts: NonNullable<InspectorTarget
         </Fragment>
       ))}
     </VStack>
-  );
-}
-
-export function Collapsed({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <Collapsible.Root>
-      <Collapsible.Trigger asChild><Button size="2xs" variant="ghost">{title}</Button></Collapsible.Trigger>
-      <Collapsible.Content>{children}</Collapsible.Content>
-    </Collapsible.Root>
   );
 }
