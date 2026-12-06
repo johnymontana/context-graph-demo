@@ -1,6 +1,8 @@
 # Context Graph Demo
 
-A demonstration project showing how to build and use **Context Graphs** with Neo4j for AI-powered decision tracing in financial institutions.
+A demonstration project showing how to build and use **Context Graphs** for AI-powered decision tracing in financial institutions. Neo4j and Graph Data Science build the graph; embedded [Relate](https://relatedb.ai) serves it to an [eve](https://eve.dev) agent and runs it in your browser.
+
+Live demo: https://context-graph-demo.vercel.app
 
 ![Architecture Diagram](img/arch_diagram.png)
 
@@ -78,10 +80,10 @@ Agent:
 
 ![Trading Limit Override Toolcard](img/trading_limit_override_toolcard.png)
 
-This demo showcases three key differentiators of Neo4j for context graphs:
+This demo showcases three key differentiators of a graph for context graphs:
 
 ### 1. Data Model Fit
-Neo4j is the natural substrate for context graphs - entities, decisions, and causal relationships map directly to nodes and relationships.
+A graph is the natural substrate for context graphs - entities, decisions, and causal relationships map directly to nodes and relationships.
 
 ### 2. Graph Data Science Algorithms
 Graph Data Science algorithms provide **structural/topological similarity** that's impossible on Postgres without a PhD in graph theory:
@@ -97,269 +99,134 @@ Combine semantic similarity (text embeddings) with structural similarity (FastRP
 ## Architecture
 
 ```
-┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
-│   Next.js UI    │────▶│  FastAPI + SDK  │────▶│  Neo4j + GDS    │
-│  Chakra UI v3   │     │  Claude Agent   │     │  Vector Search  │
-│  NVL Graphs     │     │  10 MCP Tools   │     │  FastRP/KNN     │
-└─────────────────┘     └─────────────────┘     └─────────────────┘
+build time                                              runtime (one Vercel project)
+──────────                                              ────────────────────────────
+make graph ─► Neo4j + GDS ─► narrate ─► relate pull ─► finalize
+                                                          ├► agent/sandbox/workspace/graph ──► eve agent (/eve/v1/*)
+                                                          │                                    └ Vercel Sandbox per chat,
+                                                          │                                      relate serve :7401 (tools)
+                                                          │                                      and :7402 (read-only Cypher)
+                                                          └► apps/web/public/graph/*.jsonl ───► Next.js UI (apps/web)
+                                                                                               └ Relate WASM in a Web Worker,
+                                                                                                 cached in OPFS
 ```
 
-## Prerequisites
+- **Neo4j runs only at build time.** It generates the data, adds embeddings and runs GDS (FastRP, KNN, Leiden, PageRank). `relate pull` exports the result as a snapshot.
+- **The agent** (`agent/`) is an eve agent on OpenAI. Each conversation gets a Vercel Sandbox with its own copy of the snapshot, served by `relate serve`. The only runtime credential is `OPENAI_API_KEY`.
+- **The UI** (`apps/web`) is Next.js 16 on `useEveAgent`. The graph panel, the decision trace and the Cypher console run on Relate (WebAssembly) in the visitor's browser.
 
-- Python 3.11+ with [uv](https://docs.astral.sh/uv/) package manager
-- Node.js 18+
-- Neo4j AuraDS instance (or local Neo4j Enterprise with GDS plugin)
-- Anthropic API Key
-- OpenAI API Key (for embeddings)
+## What the demo shows
 
-## Quick Start
+- **The agent's work, live:**
+  - each tool step streams its progress and highlights the nodes it touches;
+  - parallel precedent researchers (eve subagents) appear as live cards;
+  - the model's reasoning summary appears as "Analyst's thinking";
+  - a status strip shows token use and cost.
+- **How Relate answered:** every step has a "Show query" inspector with the Cypher, the `PROFILE` plan, engine time and notifications with fixes. "Run it yourself" opens the query in the in-browser console.
+- **Live graph patterns:**
+  - `MATCH TRAIL` finds money cycles; four laundering rings are planted in the data;
+  - `ANY SHORTEST` finds the path from a customer to a frozen account;
+  - `SEARCH … COMBINE (VECTOR, FULLTEXT) USING WRRF` runs hybrid precedent search inside the engine.
+- **Decision traces:** reasoning, causal chains, similar decisions, and structural lookalikes from FastRP vectors, searched in the browser.
 
-### 1. Clone and Setup Environment
+## Quick start
 
-```bash
-cd context-graph
-
-# Create environment file
-cat > .env << 'EOF'
-# Neo4j Connection
-NEO4J_URI=neo4j+s://xxxx.databases.neo4j.io
-NEO4J_USERNAME=neo4j
-NEO4J_PASSWORD=your_neo4j_password
-
-# Anthropic API Key (for Claude Agent SDK)
-ANTHROPIC_API_KEY=your_anthropic_key
-
-# OpenAI API Key (for text embeddings)
-OPENAI_API_KEY=your_openai_key
-EOF
-```
-
-### 2. Install Backend Dependencies
+Prerequisites:
+- Node.js 22+;
+- the [`relate` CLI](https://relatedb.ai), for tests;
+- Docker, for the local sandbox;
+- an OpenAI API key.
 
 ```bash
-cd backend
-
-# Create virtual environment and install dependencies with uv
-uv venv
-uv pip install -e .
-```
-
-### 3. Generate Sample Data
-
-```bash
-cd backend
-source .venv/bin/activate
-export $(grep -v '^#' ../.env | xargs)
-python scripts/generate_sample_data.py
-```
-
-This creates:
-- 200 persons
-- 350 accounts  
-- 2000 transactions
-- 600 decisions with causal chains
-- 50 organizations
-- 30 employees
-- 15 policies
-
-### 4. Start Backend
-
-```bash
-cd backend
-source .venv/bin/activate
-export $(grep -v '^#' ../.env | xargs)
-uvicorn app.main:app --port 8000
-```
-
-Backend runs at http://localhost:8000
-
-### 5. Start Frontend
-
-```bash
-cd frontend
 npm install
-npm run dev
+cp .env.example .env          # set OPENAI_API_KEY
+npm run dev                   # the agent on :2000 (eve, Docker sandbox)
+npm run dev:web               # the UI on :3000, proxying /eve/* to the agent
 ```
 
-Frontend runs at http://localhost:3000
+`npm run dev:all` runs both behind the Vercel router instead (`vercel dev --local`).
 
-## Deploying in multihomed environments
+Checks:
+- `npm run typecheck`;
+- `npm test` (every tool, against local Relate servers);
+- `npm run verify:snapshot`;
+- `npm run eval` (real model and sandbox).
 
-When deploying to a multihomed environment, such as a cloud virtual machine, you will need to make a couple of changes. Open the file backend/app/main.py in your favorite text editor and locate the following code:
+Rebuilding the graph needs Neo4j Enterprise with GDS (`docker compose up`), then `make graph`. See [docs/runbook.md](docs/runbook.md) for the pipeline, deployment, abuse and cost controls, and troubleshooting.
 
-```
-# CORS middleware for frontend
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:3001",
-        "http://127.0.0.1:3001",
-        "https://context-graph-demo.vercel.app",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-```
-
-Change the URL "https://context-graph-demo.vercel.app" to reflect the public IP and port (3000) you use to access the frontend. If your backend is running, stop and restart it to pick up the change.
-
-The second thing you will need to do is to set an environment variable before starting the frontend. You should set the variable NEXT_PUBLIC_API_URL to the public URL (including host and port) for the backend:
-
-```
-export NEXT_PUBLIC_API_URL="http://<public ip>:8000"
-```
-
-## Using Neo4j AuraDS (Recommended)
-
-For the best experience with GDS algorithms:
-
-1. Create an AuraDS instance at https://console.neo4j.io
-2. Note the connection URI (format: `neo4j+s://xxxx.databases.neo4j.io`)
-3. Update your `.env` with the connection details
-
-AuraDS includes all GDS algorithms (FastRP, KNN, Node Similarity, Louvain, PageRank) without additional configuration.
-
-## Using Local Neo4j with Docker
-
-If you have a Neo4j Enterprise license:
-
-```bash
-docker-compose up -d
-```
-
-Wait for Neo4j to be ready at http://localhost:7474, then update `.env`:
-
-```bash
-NEO4J_URI=bolt://localhost:7687
-NEO4J_USERNAME=neo4j
-NEO4J_PASSWORD=password
-```
-
-
-## API Endpoints
-
-| Endpoint | Description |
-|----------|-------------|
-| `GET /health` | Health check |
-| `POST /api/chat` | Chat with AI agent |
-| `POST /api/chat/stream` | Streaming chat with SSE |
-| `GET /api/customers/search?query=` | Search customers |
-| `GET /api/customers/{id}` | Get customer details |
-| `GET /api/customers/{id}/decisions` | Get customer decisions |
-| `GET /api/decisions` | List decisions |
-| `GET /api/decisions/{id}` | Get decision details |
-| `POST /api/decisions` | Create new decision |
-| `GET /api/decisions/{id}/similar` | Find similar decisions |
-| `GET /api/decisions/{id}/causal-chain` | Get causal chain |
-| `GET /api/graph` | Get graph visualization data |
-| `GET /api/graph/expand/{node_id}` | Expand node connections |
-| `POST /api/graph/relationships` | Get relationships between nodes |
-| `GET /api/graph/schema` | Get graph schema |
-| `GET /api/graph/statistics` | Get graph statistics |
-| `GET /api/policies` | List policies |
-| `GET /api/policies/{id}` | Get policy details |
-
-## Project Structure
+## Project structure
 
 ```
 context-graph/
-├── backend/
-│   ├── app/
-│   │   ├── main.py              # FastAPI application
-│   │   ├── agent.py             # Claude Agent SDK with MCP tools
-│   │   ├── context_graph_client.py  # Neo4j operations
-│   │   ├── gds_client.py        # GDS algorithms
-│   │   ├── vector_client.py     # Vector search
-│   │   └── models/              # Pydantic models
-│   └── scripts/
-│       └── generate_sample_data.py
-├── frontend/
-│   ├── app/                     # Next.js pages
-│   ├── components/
-│   │   ├── ChatInterface.tsx    # AI chat with inline graphs
-│   │   ├── ContextGraphView.tsx # NVL visualization
-│   │   └── DecisionTracePanel.tsx
-│   └── lib/
-│       └── api.ts               # API client
-├── cypher/
-│   ├── schema.cypher            # Neo4j schema
-│   └── gds_projections.cypher   # GDS algorithms
-├── docker-compose.yml           # Local Neo4j setup
-└── .env                         # Environment variables
+├── agent/                 # eve agent
+│   ├── agent.ts           #   model, limits, sandbox
+│   ├── instructions.md    #   system instructions
+│   ├── tools/             #   tools (one file each)
+│   ├── skills/            #   credit-decision, fraud-investigation, exception-request
+│   ├── subagents/         #   precedent_researcher
+│   ├── lib/               #   Relate client, queries, precedent search, query log
+│   └── sandbox/workspace/ #   the graph snapshot and the rq launcher
+├── apps/web/              # Next.js UI
+│   ├── components/        #   Workspace, ChatInterface, ContextGraphView, QueryInspector, CypherConsole, …
+│   ├── workers/           #   Relate WASM graph worker (and its OPFS persist worker)
+│   └── public/graph/      #   browser copy of the snapshot
+├── pipeline/              # build-time data generation, narratives, GDS, export, parity tests
+├── evals/                 # eve evals
+├── test/                  # tool tests
+├── cypher/                # reference Neo4j schema and GDS projections
+├── docs/runbook.md
+└── vercel.ts              # web + agent as Vercel services
 ```
 
-## Agent Tools (MCP)
+## Agent tools
 
-The Claude Agent has access to 10 custom tools:
+| Tool | What it does |
+|------|--------------|
+| `search_customer` | Find customers by name, email or account number |
+| `get_customer_decisions` | Every decision about a customer |
+| `get_decision` | One decision in full: reasoning, entities, policies, community, influence |
+| `find_precedents` | Hybrid precedent search: semantic, lexical and structural, fused in Relate (WRRF) |
+| `research_precedents_parallel` | Fans out one `precedent_researcher` subagent per decision category |
+| `find_similar_decisions` | FastRP structural similarity |
+| `find_decision_community` | The decision's Leiden community and its most influential members |
+| `get_causal_chain` | Decisions that caused or influenced this one, and what it led to |
+| `detect_fraud_patterns` | Graph-based fraud signals around an account or customer |
+| `find_accounts_with_high_shared_transaction_volume` | Account pairs that move unusual volume between them |
+| `find_money_cycles` | Circular money flows (`MATCH TRAIL`), ranked by structuring and flags |
+| `trace_connection_to_frozen` | Shortest path to a frozen account (`ANY SHORTEST`) |
+| `explain_graph_analytics` | What the GDS features mean and how they were computed |
+| `get_policy` | Current policy rules |
+| `get_schema` | The graph's ontology |
+| `execute_cypher` | Model-written read-only Cypher, against a read-only server |
+| `record_decision` | Records a decision trace; needs the user's approval |
+| `push_decision_upstream` | Optional write-back to Neo4j; appears only when configured, needs approval |
 
-| Tool | Description |
-|------|-------------|
-| `search_customer` | Search customers by name, email, account number |
-| `get_customer_decisions` | Get all decisions about a customer |
-| `find_similar_decisions` | FastRP-based structural similarity search |
-| `find_precedents` | Semantic + structural precedent search |
-| `get_causal_chain` | Trace causes and effects of a decision |
-| `record_decision` | Create new decision trace with reasoning |
-| `detect_fraud_patterns` | Graph-based fraud analysis |
-| `get_policy` | Get current policy rules |
-| `execute_cypher` | Read-only Cypher for custom analysis |
-| `get_schema` | Retrieve the current Neo4j schema |
+## Data model
 
-## Neo4j Data Model
+### Core entities
+- `Person`, `Organization`: customers;
+- `Account`: has a status (active, closed or frozen) and a flagged-transaction influence score;
+- `Transaction`: `(:Transaction)-[:FROM_ACCOUNT|TO_ACCOUNT]->(:Account)`;
+- `Employee`, `Policy`, `Alert`, `SupportTicket`.
 
-### Core Entities
-- `Person` - Customer/employee with FastRP embedding
-- `Account` - Bank/trading accounts with risk tiers
-- `Transaction` - Financial transactions with fraud scores
-- `Organization` - Companies with sanctions status
+### Decision traces
+- `Decision`: reasoning, confidence, risk factors, a text embedding, a FastRP embedding, a PageRank score and a Leiden community;
+- `DecisionCommunity`, `AccountCommunity`: GDS communities;
+- `AgentSession`, `ToolCall`: written by the agent when it records a decision.
 
-### Decision Trace Nodes
-- `Decision` - Core decision with reasoning, confidence
-- `DecisionContext` - State snapshot at decision time
-- `Precedent` - Links to similar past decisions
-- `Policy` - Rules governing decisions
-- `Exception` - Documented exceptions
-
-### Key Relationships
+### Key relationships
 ```
-(:Decision)-[:CAUSED]->(:Decision)
-(:Decision)-[:INFLUENCED]->(:Decision)
-(:Decision)-[:PRECEDENT_FOR]->(:Decision)
-(:Decision)-[:ABOUT]->(:Person|:Account|:Transaction)
+(:Decision)-[:CAUSED|INFLUENCED|PRECEDENT_FOR]->(:Decision)
+(:Decision)-[:ABOUT]->(:Person|:Organization|:Account|:Transaction)
 (:Decision)-[:APPLIED_POLICY]->(:Policy)
-(:Decision)-[:GRANTED_EXCEPTION]->(:Exception)
-```
-
-## GDS Algorithms
-
-### FastRP Embeddings
-```cypher
-CALL gds.fastRP.mutate('decision-graph', {
-  embeddingDimension: 128,
-  iterationWeights: [0.0, 1.0, 1.0, 0.8, 0.6],
-  mutateProperty: 'fastrp_embedding'
-})
-```
-
-### Hybrid Search (Semantic + Structural)
-```cypher
-// Find decisions similar in both meaning and graph structure
-CALL db.index.vector.queryNodes('decision_semantic_idx', 10, $query_embedding)
-YIELD node, score AS semantic_score
-WITH node, semantic_score
-CALL db.index.vector.queryNodes('decision_fastrp_idx', 10, node.fastrp_embedding)
-YIELD node AS similar, score AS structural_score
-RETURN similar, (semantic_score + structural_score) / 2 AS combined_score
-ORDER BY combined_score DESC
+(:Person)-[:OWNS]->(:Account)   (:Organization)-[:OWNS_ACCOUNT]->(:Account)
 ```
 
 ## References
 
 - [AI's Trillion-Dollar Opportunity: Context Graphs](https://foundationcapital.com/context-graphs-ais-trillion-dollar-opportunity/) - Foundation Capital
-- [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python)
+- [Relate](https://relatedb.ai)
+- [eve](https://eve.dev/docs)
 - [NVL Visualization Library](https://neo4j.com/docs/nvl/)
 
 ## License
