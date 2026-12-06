@@ -144,7 +144,7 @@ Set these in the Vercel project. Only the first is required:
 
 - `OPENAI_API_KEY` (required);
 - optional `OPENAI_MODEL`;
-- optional `SESSION_COST_CAP_USD`;
+- optional `SESSION_COST_CAP_USD` and `RESEARCHER_COST_CAP_USD`;
 - optional price overrides (`OPENAI_*_USD_PER_M`);
 - optional write-back settings.
 
@@ -158,8 +158,14 @@ The demo is public, so it relies on layered controls:
    - `agent/channels/eve.ts` rejects POSTs that fail `checkBotId()`.
    - `EVE_PUBLIC=false` closes the agent to browsers entirely.
 2. **Per-session budget**:
-   - `limits.sessionUsage` in `agent/agent.ts` ends a conversation once its estimated cost passes
-     `SESSION_COST_CAP_USD` (default $0.50), or after 60k output tokens.
+   - `limits.sessionUsage` in `agent/agent.ts` pauses a conversation once its estimated cost passes
+     `SESSION_COST_CAP_USD` (default $0.50), or after 60k output tokens. eve then offers a budget prompt,
+     and accepting it would start a new usage window, so the cap is enforced by a hook as well:
+     `agent/hooks/cost-cap.ts` ends the session before any model call once the session's total (subagents
+     included) is over the cap. The UI never shows the prompt's Continue button; it shows a "start a new
+     conversation" message.
+   - Each `precedent_researcher` subagent has its own cap, `RESEARCHER_COST_CAP_USD` (default a quarter of
+     the session cap), so one parallel review can't spend several times the session cap.
    - Cost is estimated from token counts (`agent/lib/cost.ts`), because `costUsd` is only reported
      through AI Gateway. Keep the price env vars in line with the model.
 3. **Firewall rate limit**: add one in the Vercel dashboard (Firewall → Rules), for example:
@@ -170,14 +176,18 @@ The demo is public, so it relies on layered controls:
    limit. That is the backstop if everything else fails.
 5. **Sandbox**:
    - The network policy is deny-all once Relate is installed.
+   - Model-written Cypher runs on the read-only server (port 7402) wrapped as `CALL () { … } RETURN * LIMIT 51`,
+     with a 20 s statement timeout, a 64 MB expression memory limit, and an 8 MB / 30 s response cap in `bin/rq`.
+     A `RETURN` without `AS` aliases can't be wrapped and is bounded only by those caps.
    - Each session gets its own copy of the snapshot, so writes never leave the session.
    - Idle sandboxes stop after 5 minutes.
 
 ### Write-back
 
-This is optional and off by default. To enable it, set:
+This is optional and off by default, and only available on a gated deployment (`EVE_PUBLIC=false`): each push
+needs approval, and on the public demo the approver would be an anonymous visitor. To enable it, set:
 
-- `WRITEBACK_ENABLED=true`;
+- `EVE_PUBLIC=false` and `WRITEBACK_ENABLED=true`;
 - `NEO4J_QUERY_URL`, the Query API v2 URL of a moderated Neo4j;
 - `NEO4J_USERNAME` and `NEO4J_PASSWORD`.
 
@@ -202,4 +212,4 @@ enter the sandbox.
 | `generate` stops: "CREATE OR REPLACE DATABASE failed" | The Neo4j isn't Enterprise (or the user can't manage databases). Use `docker-compose.yml`'s image, or set `GENERATE_ALLOW_DETACH_DELETE=1` and accept non-reproducible GDS results |
 | `narrate` exits 1: "narration incomplete" | Some OpenAI calls failed or `NARRATIVE_MAX_USD` was reached. Rerun (finished narratives are cached), raise the budget, or set `NARRATIVE_ALLOW_PARTIAL=1` |
 | `verify:snapshot` fails on `content_sha256` or `built_at` | The snapshot files come from different builds. Rerun `make export finalize` against the loaded Neo4j (or `make graph`) and commit all of its outputs together |
-| Conversation ends with a budget message | `SESSION_COST_CAP_USD` was reached, which is working as intended. Start a new conversation |
+| Conversation ends with a budget message | `SESSION_COST_CAP_USD` was reached and `agent/hooks/cost-cap.ts` ended the session, which is working as intended. Start a new conversation |

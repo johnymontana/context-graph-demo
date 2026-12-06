@@ -52,9 +52,9 @@
   <path class="edge" d="M150,402 L282,556" marker-end="url(#arrow)"/>
   <text x="206" y="494" class="rel" text-anchor="end">OWNS_ACCOUNT</text>
   <path class="edge" d="M250,568 C196,556 196,606 248,594" marker-end="url(#arrow)"/>
-  <text x="190" y="568" class="rel" text-anchor="end">SHARES_HIGH_PERCENTAGE_OF_</text>
-  <text x="190" y="582" class="rel" text-anchor="end">TRANSACTIONS_WITH</text>
-  <text x="190" y="596" class="rel" text-anchor="end" font-weight="400">Node Similarity</text>
+  <text x="14" y="622" class="rel">SHARES_HIGH_PERCENTAGE_OF_</text>
+  <text x="14" y="636" class="rel">TRANSACTIONS_WITH</text>
+  <text x="14" y="650" class="rel" font-weight="400">Node Similarity (self-loop)</text>
   <path class="edge" d="M292,602 L144,696" marker-end="url(#arrow)"/>
   <text x="250" y="672" class="rel">BELONGS_TO_ACCOUNT_COMMUNITY</text>
   <text x="250" y="686" class="rel" font-weight="400">Leiden</text>
