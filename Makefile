@@ -2,19 +2,21 @@
 #   make graph         docker-up -> generate -> narrate -> embed -> gds -> export -> finalize -> parity
 #   make graph-ci      same, against an already running Neo4j (CI service container)
 #   make graph-verify  parity tests only, against the existing outputs
+# The pipeline's Neo4j settings are PIPELINE_NEO4J_* (NEO4J_* belongs to the agent's optional write-back).
+# DATA_SEED and DATA_ANCHOR_DATE are read from the environment by generate, gds and finalize alike.
 # EMBED_MODE=hash builds without an OpenAI key (fixture embeddings; semantic search meaningless).
 # Narratives come from the committed cache (pipeline/data/decision_narratives.jsonl); only decisions
 # whose context changed call OpenAI. NARRATIVE_MODE=cache never calls it, NARRATIVE_MODE=off skips it.
 
-NEO4J_BOLT_PORT ?= 17687
-NEO4J_HTTP_PORT ?= 17474
-NEO4J_PASSWORD  ?= pipelinepassword
-export NEO4J_URI      ?= bolt://127.0.0.1:$(NEO4J_BOLT_PORT)
-export NEO4J_HTTP_URL ?= http://127.0.0.1:$(NEO4J_HTTP_PORT)
-export NEO4J_USERNAME ?= neo4j
-export NEO4J_PASSWORD
-export NEO4J_DATABASE ?= neo4j
+export PIPELINE_NEO4J_BOLT_PORT ?= 17687
+export PIPELINE_NEO4J_HTTP_PORT ?= 17474
+export PIPELINE_NEO4J_PASSWORD  ?= pipelinepassword
+export PIPELINE_NEO4J_URI       ?= bolt://127.0.0.1:$(PIPELINE_NEO4J_BOLT_PORT)
+export PIPELINE_NEO4J_HTTP_URL  ?= http://127.0.0.1:$(PIPELINE_NEO4J_HTTP_PORT)
+export PIPELINE_NEO4J_USERNAME  ?= neo4j
+export PIPELINE_NEO4J_DATABASE  ?= neo4j
 export DATA_SEED ?= 42
+export DATA_ANCHOR_DATE ?= 2026-11-01T00:00:00
 export EMBED_MODE ?= openai
 
 STORE := out/graph
@@ -27,13 +29,13 @@ graph: docker-up graph-ci
 graph-ci: generate narrate embed gds export finalize parity
 
 docker-up:
-	NEO4J_PASSWORD=$(NEO4J_PASSWORD) docker compose up -d --wait neo4j
+	docker compose up -d --wait neo4j
 
 docker-down:
 	docker compose down
 
 generate:
-	$(UV) python pipeline/generate_sample_data.py --seed $(DATA_SEED)
+	$(UV) python pipeline/generate_sample_data.py
 
 narrate:
 	$(UV) python pipeline/narrate.py
@@ -47,8 +49,9 @@ gds:
 export:
 	pipeline/export_relate.sh $(STORE)
 
+# PARITY_REQUIRED: a missing Neo4j or store fails the build instead of skipping the parity tests.
 parity:
-	$(UV) pytest pipeline/tests -q
+	PARITY_REQUIRED=1 $(UV) pytest pipeline/tests -q
 
 finalize:
 	$(UV) python pipeline/finalize.py --store $(STORE)

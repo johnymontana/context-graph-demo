@@ -38,6 +38,8 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
+from pipeline_env import anchor_date, data_seed
+
 ROOT = Path(__file__).resolve().parent.parent
 WORKSPACE = ROOT / "agent" / "sandbox" / "workspace"
 WEB_GRAPH = ROOT / "apps" / "web" / "public" / "graph"
@@ -586,8 +588,8 @@ def main() -> int:
         "gds_run_at": build.get("gds_run_at"),
         "gds_settings": json.loads(build["settings_json"]),
         "gds_results": json.loads(build["results_json"]),
-        "data_seed": int(os.getenv("DATA_SEED", "42")),
-        "data_anchor_date": os.getenv("DATA_ANCHOR_DATE", "2026-11-01T00:00:00"),
+        "data_seed": data_seed(),
+        "data_anchor_date": anchor_date(),
         "embeddings": {"mode": args.embed_mode, "model": os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
                        "dimensions": 1536},
         "label_counts": {k: v["extensions"]["custom"]["count"] for k, v in ontology["nodes"].items()

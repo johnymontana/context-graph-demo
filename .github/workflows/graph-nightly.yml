@@ -3,11 +3,19 @@ name: Rebuild graph snapshot
 # Regenerates the data, recomputes embeddings and Neo4j GDS features, exports to Relate, checks
 # parity (every tool query, Neo4j vs Relate) and opens a PR when the snapshot changed.
 # Deterministic inputs (seed, anchor date, concurrency=1 GDS) mean an unchanged pipeline yields an
-# unchanged store, so most nights produce no PR.
+# unchanged store, so a rerun of an unchanged pipeline opens no PR.
+#
+# Manual only (Actions -> "Rebuild graph snapshot" -> Run workflow); there is no schedule. Needs:
+#   - the OPENAI_API_KEY repository secret. The job fails without it rather than replacing the real
+#     embeddings with hash vectors;
+#   - Settings -> Actions -> General -> "Allow GitHub Actions to create and approve pull requests", for
+#     the PR step. A PR opened with the default token doesn't trigger CI; give create-pull-request a
+#     PAT or GitHub App token (`token:`) if the PR should get CI checks.
+# Text embeddings are reused from the actions/cache entry below, not from the repository. If that cache
+# is gone (evicted after 7 days unused), every text is embedded again, the floats differ slightly, and
+# the snapshot changes with no real change; the PR body then says so.
 
 on:
-  schedule:
-    - cron: "17 6 * * *"
   workflow_dispatch:
     inputs:
       run_evals:
@@ -41,10 +49,16 @@ jobs:
           --health-cmd "cypher-shell -u neo4j -p pipelinepassword 'RETURN 1'"
           --health-interval 5s --health-timeout 20s --health-retries 60
     env:
-      NEO4J_PASSWORD: pipelinepassword
+      PIPELINE_NEO4J_PASSWORD: pipelinepassword
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      EMBED_MODE: ${{ secrets.OPENAI_API_KEY != '' && 'openai' || 'hash' }}
+      EMBED_MODE: openai
     steps:
+      - name: Require the OPENAI_API_KEY secret
+        run: |
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "::error::The OPENAI_API_KEY repository secret is not set. The rebuild needs it for embeddings and narratives."
+            exit 1
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
@@ -59,12 +73,18 @@ jobs:
           path: pipeline/.cache
           key: embeddings-${{ hashFiles('pipeline/generate_sample_data.py', 'pipeline/embed.py', 'pipeline/data/decision_narratives.jsonl') }}
           restore-keys: embeddings-
-      # Narratives come from the committed cache; with the secret set, only decisions whose context
-      # changed are rewritten (and the updated cache is part of the PR).
+      - name: Note whether embeddings were restored
+        id: embed-cache
+        run: |
+          if [ -s pipeline/.cache/embeddings.jsonl ]; then echo "restored=true" >> "$GITHUB_OUTPUT"; else echo "restored=false" >> "$GITHUB_OUTPUT"; fi
+      # Narratives come from the committed cache; only decisions whose context changed are rewritten
+      # (and the updated cache is part of the PR). Failed calls or a budget stop fail the job.
       - name: Build the snapshot (generate, narrate, embed, GDS, export, finalize, parity)
         run: make graph-ci
       - name: Tool tests against the new snapshot
         run: npm test
+      - name: Snapshot consistency (store, explorer copy and bundled manifest agree)
+        run: npm run verify:snapshot
       - name: Evals (optional)
         if: ${{ inputs.run_evals }}
         run: npx eve eval
@@ -75,10 +95,11 @@ jobs:
           commit-message: "chore(graph): rebuild snapshot"
           title: "Rebuild graph snapshot"
           body: |
-            Nightly rebuild of the Relate snapshot from Neo4j + GDS.
+            Rebuild of the Relate snapshot from Neo4j + GDS (manual run of `graph-nightly.yml`).
 
             Parity (data and every tool query, Neo4j vs Relate) and the tool tests passed.
             See `agent/sandbox/workspace/manifest.json` for versions, GDS settings and results.
+            ${{ steps.embed-cache.outputs.restored != 'true' && '**The embedding cache was empty**, so every text was embedded again. If nothing else changed, this diff is float noise in the embeddings: close the PR.' || '' }}
           add-paths: |
             agent/sandbox/workspace
             agent/lib/snapshot.generated.ts

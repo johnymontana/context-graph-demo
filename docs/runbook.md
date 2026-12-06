@@ -17,8 +17,8 @@ Neo4j is used only at build time, to generate the data and run GDS. The only run
 `OPENAI_API_KEY`.
 
 ```
-make graph ─► Neo4j + GDS ─► relate pull ─► finalize ─► agent/sandbox/workspace/graph  (sandbox snapshot)
-                                                     └► apps/web/public/graph/*.jsonl    (explorer copy, loaded in the browser)
+make graph ─► generate ─► narrate ─► embed ─► gds ─► relate pull ─► finalize ─► agent/sandbox/workspace/graph  (sandbox snapshot)
+             └──────────── Neo4j + GDS ──────────┘                          └► apps/web/public/graph/*.jsonl    (explorer copy, loaded in the browser)
 ```
 
 ## Local development
@@ -39,26 +39,41 @@ Put `OPENAI_API_KEY` in `.env` (see `.env.example`). Docker must be running for 
 | `npm run typecheck` | Agent, evals, tests, web | — |
 | `npm test` | Every tool, against local Relate servers on the committed snapshot (hash embeddings), plus the ontology review of model-written Cypher | `relate` CLI |
 | `uv run --project pipeline pytest pipeline/tests/test_ontology.py` | The committed ontology is valid against the Ontology Graph Spec, and its copies agree | — |
-| `npm run verify:snapshot` | The store matches `manifest.json`'s checksum | — |
-| `make parity NEO4J_PASSWORD=…` | Data parity, plus each tool query giving the same result on Neo4j and Relate | Neo4j with the pipeline data loaded |
+| `npm run verify:snapshot` | The store matches `agent/sandbox/workspace/manifest.json`'s `store_sha256`, and the explorer copy (`apps/web/public/graph/manifest.json`) and the bundled `agent/lib/snapshot.generated.ts` carry the same `store_sha256`, `content_sha256` and `built_at` | — |
+| `make parity` | Data parity, plus each tool query giving the same result on Neo4j and Relate | Neo4j with the pipeline data loaded, `out/graph`, `relate` |
+| `uv run --project pipeline pytest pipeline/tests -q` | Ontology and narration unit tests; the parity tests skip when Neo4j, `out/graph` or `relate` is missing (`make parity` sets `PARITY_REQUIRED=1`, which fails instead) | — |
 | `npm run eval` | The eve evals: real model, real sandbox, about 9 sessions, under $1 | `OPENAI_API_KEY`, Docker |
 
-CI (`.github/workflows/ci.yml`) runs typecheck, tool tests, the snapshot check, `eve build` and the
-web build on every PR. Evals run on demand (`evals.yml`).
+CI (`.github/workflows/ci.yml`) runs typecheck, tool tests, the snapshot check, `eve build`, the
+web build, the pipeline lint and the ontology and narration tests on every PR. Evals run on demand
+(`evals.yml`, Actions → Evals → Run workflow, optionally with a deployment URL and a tag); the job
+fails at once if the `OPENAI_API_KEY` repository secret is missing.
 
 ## Rebuilding the graph
 
 ```bash
-make graph NEO4J_PASSWORD=pipelinepassword   # docker compose up, then generate → narrate → embed → gds → export → finalize → parity
+make graph   # docker compose up -d --wait, then generate → narrate → embed → gds → export → finalize → parity
 ```
 
+Needs Docker, [`uv`](https://docs.astral.sh/uv/), the `relate` CLI (v1.5.0) and `OPENAI_API_KEY` in the
+environment or `.env` (or `EMBED_MODE=hash`). `make graph` starts Neo4j itself; `make docker-down` stops it.
+
+- The pipeline reaches Neo4j through `PIPELINE_NEO4J_*` (`URI`, `HTTP_URL`, `USERNAME`, `PASSWORD`,
+  `DATABASE`, `BOLT_PORT`, `HTTP_PORT`; see `pipeline/pipeline_env.py`). The defaults match
+  `docker-compose.yml` (bolt 17687, HTTP 17474, password `pipelinepassword`), so nothing needs setting.
+  They are separate from `NEO4J_*`, which belong to the agent's optional write-back. `make` doesn't read
+  `.env`: pass overrides on its command line (`make graph PIPELINE_NEO4J_PASSWORD=…`).
 - Inputs are deterministic: `DATA_SEED`, `DATA_ANCHOR_DATE`, and GDS with `concurrency=1` and seed 42.
   Rerunning an unchanged pipeline gives the same data and features. Every `created_at` is derived from
   the entity's own event time (or the anchor date), and `GraphBuild.gds_run_at` is the anchor date, so
   nothing in the store carries the wall clock.
+  - `DATA_SEED` and `DATA_ANCHOR_DATE` are environment variables only (the Makefile exports the
+    defaults, 42 and `2026-11-01T00:00:00`). `generate`, `gds` and `finalize` all read them, so the data,
+    `GraphBuild.gds_run_at` and `manifest.json` agree; the generator has no command-line overrides.
   - `generate` recreates the Neo4j database (`CREATE OR REPLACE DATABASE`, Enterprise) instead of
     deleting nodes. GDS FastRP seeds each node's random vector from its internal id, and ids reused after
-    a delete come back in no fixed order.
+    a delete come back in no fixed order. If the database can't be recreated, `generate` fails;
+    `GENERATE_ALLOW_DETACH_DELETE=1` deletes nodes instead, at the cost of reproducible GDS results.
   - `relate pull` isn't byte-reproducible (random parquet file names, relationship order). `finalize`
     therefore compares a logical `content_sha256` with the committed manifest; when the graph is
     unchanged it keeps the committed store and `built_at`, so the rebuild produces no diff.
@@ -76,9 +91,15 @@ make graph NEO4J_PASSWORD=pipelinepassword   # docker compose up, then generate 
     `NARRATIVE_MODE=off` skips the step.
   - `NARRATIVE_MAX_USD` (default 5) stops new calls once the estimated spend reaches it. A full rewrite
     of 600 decisions costs about $2.50.
+  - Failed calls or a budget stop make `narrate` exit non-zero, so the build stops instead of shipping
+    templated text. Finished narratives are already cached, so a rerun only pays for the rest.
+    `NARRATIVE_ALLOW_PARTIAL=1` accepts a partial run.
   - Commit the cache file with the snapshot.
 - Embeddings are cached in `pipeline/.cache/embeddings.jsonl`, keyed by model and text. Only new text
-  costs API calls. `EMBED_MODE=hash` skips the API entirely.
+  costs API calls. `EMBED_MODE=hash` skips the API entirely. The cache isn't committed (1536 floats per
+  text): on a machine or CI run without it, every text is embedded again and the floats differ slightly
+  from the committed ones, so `finalize` sees a changed graph even when nothing else changed. Rebuild on
+  the machine that holds the cache, or treat such a diff as noise.
 - `finalize` builds the graph's ontology as a [Neo4j Ontology Graph Spec](https://neo4j.com/docs/ontology-graph-spec/)
   1.1.0 document:
   - nodes with typed properties, vector dimensions, `one_of` value sets, constraints and indexes;
@@ -98,10 +119,19 @@ make graph NEO4J_PASSWORD=pipelinepassword   # docker compose up, then generate 
   `nodes.jsonl`, `rels.jsonl`, `manifest.json` and `ontology.json`. The browser loads these into Relate
   (WASM). Embeddings are dropped from the explorer copy except `Decision.fast_rp_embedding` (rounded to
   5 decimals), which powers similarity search in the browser. Commit all of these together.
-  `verify:snapshot` catches a partial commit.
-- The nightly workflow (`graph-nightly.yml`) runs the same pipeline against a Neo4j service container.
-  It opens a PR only when the snapshot changes. It needs the `OPENAI_API_KEY` repository secret;
-  without it, embeddings fall back to hash mode.
+  `verify:snapshot` catches a partial commit: a store that doesn't match its manifest, or an explorer
+  copy or bundled manifest from another build.
+- The rebuild workflow (`graph-nightly.yml`) is **manual only**; its schedule is off. Run it from
+  Actions → "Rebuild graph snapshot" → Run workflow. It runs the same pipeline against a Neo4j service
+  container and opens a PR (branch `bot/graph-snapshot`) only when the snapshot changes. It needs:
+  - the `OPENAI_API_KEY` repository secret; the job fails at once without it, rather than replacing the
+    real embeddings with hash vectors;
+  - Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests". A PR
+    opened with the default token doesn't trigger CI; give `create-pull-request` a PAT or GitHub App
+    token if it should.
+
+  Its embedding cache lives in `actions/cache`. If that entry was evicted (7 days unused), the PR body
+  says so, and the diff is likely float noise in the embeddings: close the PR.
 
 ## Deploying
 
@@ -151,6 +181,8 @@ This is optional and off by default. To enable it, set:
 - `NEO4J_QUERY_URL`, the Query API v2 URL of a moderated Neo4j;
 - `NEO4J_USERNAME` and `NEO4J_PASSWORD`.
 
+These `NEO4J_*` variables are read only by the agent; the build pipeline uses `PIPELINE_NEO4J_*`.
+
 The `push_decision_upstream` tool then appears. It needs approval for each call and pushes only
 decisions the agent recorded (`source: 'agent'`). Credentials stay in the agent runtime and never
 enter the sandbox.
@@ -167,4 +199,7 @@ enter the sandbox.
 | Precedent `method.fusion` says "client-side" | The Relate server lacks the hybrid-search preview. `bin/rq` starts both servers with `--preview hybrid-search`; the tool falls back to client-side RRF without it |
 | Parity test fails on ordering | Relate and Neo4j order `collect()` differently. Order before collecting (see `agent/lib/queries.ts`) |
 | `graphdatascience` attribute errors | The pipeline pins `graphdatascience<2`, because 2.x moved the `gds.v2` API |
+| `generate` stops: "CREATE OR REPLACE DATABASE failed" | The Neo4j isn't Enterprise (or the user can't manage databases). Use `docker-compose.yml`'s image, or set `GENERATE_ALLOW_DETACH_DELETE=1` and accept non-reproducible GDS results |
+| `narrate` exits 1: "narration incomplete" | Some OpenAI calls failed or `NARRATIVE_MAX_USD` was reached. Rerun (finished narratives are cached), raise the budget, or set `NARRATIVE_ALLOW_PARTIAL=1` |
+| `verify:snapshot` fails on `content_sha256` or `built_at` | The snapshot files come from different builds. Rerun `make export finalize` against the loaded Neo4j (or `make graph`) and commit all of its outputs together |
 | Conversation ends with a budget message | `SESSION_COST_CAP_USD` was reached, which is working as intended. Start a new conversation |

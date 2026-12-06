@@ -27,6 +27,8 @@ from dotenv import load_dotenv
 from graphdatascience import GraphDataScience
 from neo4j import GraphDatabase
 
+from pipeline_env import anchor_date, neo4j_bolt
+
 load_dotenv()
 log = logging.getLogger("gds_refresh")
 
@@ -109,9 +111,7 @@ RETURN gds.graph.project('account-graph', pair[0], pair[1],
 
 class GDSRefresh:
     def __init__(self) -> None:
-        uri = os.getenv("NEO4J_URI", "bolt://localhost:7687")
-        auth = (os.getenv("NEO4J_USERNAME", "neo4j"), os.getenv("NEO4J_PASSWORD", "password"))
-        self.database = os.getenv("NEO4J_DATABASE", "neo4j")
+        uri, auth, self.database = neo4j_bolt()
         self.driver = GraphDatabase.driver(uri, auth=auth)
         self.gds = GraphDataScience(uri, auth=auth, database=self.database)
         self.results: dict[str, object] = {}
@@ -288,7 +288,7 @@ class GDSRefresh:
             "id": "current",
             # The snapshot's logical time, not the wall clock: a timestamp here would change the store
             # checksum on every rebuild. The real build time is manifest.json's built_at.
-            "gds_run_at": os.getenv("DATA_ANCHOR_DATE", "2026-11-01T00:00:00"),
+            "gds_run_at": anchor_date(),
             "gds_version": self.gds.version(),
             "neo4j_version": next((r["version"] for r in versions if r["name"] == "Neo4j Kernel"), None),
             "settings_json": json.dumps(settings, sort_keys=True),

@@ -1,3 +1,8 @@
+> **Historical plan; superseded — see [README](../../README.md) and [docs/runbook.md](../runbook.md).**
+> This is the proposal written before the migration. It is deployed now (https://context-graph-demo.vercel.app);
+> the FastAPI backend, the old frontend and `cypher/` are gone, and the ontology is a Neo4j Ontology Graph Spec
+> document (`ontology.json`), not `ontology.yaml`. Kept for the reasoning behind the design; details below are out of date.
+
 # Plan: Context Graph on Eve + Relate (Neo4j GDS at build time)
 
 Status: proposal · Date: 2026-12-05 · Owner: TBD
