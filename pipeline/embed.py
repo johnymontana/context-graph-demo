@@ -23,6 +23,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from neo4j import GraphDatabase
 
+from pipeline_env import neo4j_bolt
+
 load_dotenv()
 log = logging.getLogger("embed")
 
@@ -76,11 +78,8 @@ def embed_openai(texts: list[str]) -> list[list[float]]:
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    driver = GraphDatabase.driver(
-        os.getenv("NEO4J_URI", "bolt://localhost:7687"),
-        auth=(os.getenv("NEO4J_USERNAME", "neo4j"), os.getenv("NEO4J_PASSWORD", "password")),
-    )
-    db = os.getenv("NEO4J_DATABASE", "neo4j")
+    uri, auth, db = neo4j_bolt()
+    driver = GraphDatabase.driver(uri, auth=auth)
     cache = load_cache() if MODE == "openai" else {}
     stats = {"mode": MODE, "model": MODEL if MODE == "openai" else "hash", "dimensions": DIMENSIONS}
 

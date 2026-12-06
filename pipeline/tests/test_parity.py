@@ -6,7 +6,9 @@
    unordered collections compared as multisets). Vector and fulltext searches are compared by
    top-k overlap, because Neo4j's HNSW is approximate and Lucene scores differ from Relate's.
 
-Needs a running Neo4j (NEO4J_URI etc.) that the pipeline just built, and out/graph.
+Needs a running Neo4j that the pipeline just built (PIPELINE_NEO4J_*, defaults from docker-compose.yml),
+the `relate` CLI and out/graph. Without them these tests skip, unless PARITY_REQUIRED=1 (set by
+`make parity`), which turns a missing prerequisite into a failure.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import base64
 import json
 import math
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -133,13 +136,34 @@ def load_queries() -> dict[str, str]:
 # ---------- fixtures: Neo4j driver, Relate server ----------
 
 
+def unavailable(reason: str) -> None:
+    """Skip when a prerequisite is missing; fail instead under PARITY_REQUIRED=1 (make parity)."""
+    if os.getenv("PARITY_REQUIRED", "").lower() in {"1", "true", "yes"}:
+        pytest.fail(f"parity prerequisite missing: {reason}")
+    pytest.skip(f"{reason} (set PARITY_REQUIRED=1 to fail instead)")
+
+
 @pytest.fixture(scope="session")
-def neo():
-    driver = GraphDatabase.driver(
-        os.getenv("NEO4J_URI", "bolt://127.0.0.1:17687"),
-        auth=(os.getenv("NEO4J_USERNAME", "neo4j"), os.environ["NEO4J_PASSWORD"]),
-    )
-    db = os.getenv("NEO4J_DATABASE", "neo4j")
+def store() -> Path:
+    """The pulled Relate store, checked before anything connects to Neo4j (which gets indexes added)."""
+    if shutil.which("relate") is None:
+        unavailable("the relate CLI is not on PATH")
+    if not STORE.is_dir():
+        unavailable(f"no Relate store at {STORE} (make export)")
+    return STORE
+
+
+@pytest.fixture(scope="session")
+def neo(store):
+    from pipeline_env import neo4j_bolt
+
+    uri, auth, db = neo4j_bolt()
+    driver = GraphDatabase.driver(uri, auth=auth, connection_timeout=5)
+    try:
+        driver.verify_connectivity()
+    except Exception as e:
+        driver.close()
+        unavailable(f"Neo4j not reachable at {uri} ({type(e).__name__})")
     # The tool queries use the vector/fulltext indexes finalize creates in Relate; mirror them in Neo4j.
     for stmt in [
         "CREATE VECTOR INDEX decision_reasoning_idx IF NOT EXISTS FOR (d:Decision) ON (d.reasoning_embedding) "
@@ -165,7 +189,7 @@ def free_port() -> int:
 
 
 @pytest.fixture(scope="session")
-def relate():
+def relate(store):
     port = free_port()
     proc = subprocess.Popen(
         ["relate", "serve", "--read-only", "--http", str(port), "--auth", "relate:parity", "--database", str(STORE)],

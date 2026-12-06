@@ -5,7 +5,6 @@ Creates realistic financial institution data with decision traces.
 """
 
 import json
-import os
 import random
 import uuid
 
@@ -13,12 +12,16 @@ from dotenv import load_dotenv
 from faker import Faker
 from neo4j import GraphDatabase
 
+from pipeline_env import anchor_date, data_seed, flag, neo4j_bolt
+
 load_dotenv()
 
 # Deterministic output: ids come from the seeded RNG and Faker's "now" is pinned
 # to ANCHOR_DATE (see main), so the same seed gives the same graph on every build.
-SEED = int(os.getenv("DATA_SEED", "42"))
-ANCHOR_DATE = os.getenv("DATA_ANCHOR_DATE", "2026-11-01T00:00:00")
+# DATA_ANCHOR_DATE is read from the environment (not a flag) because gds_refresh.py and finalize.py
+# record it too (GraphBuild.gds_run_at, manifest.json data_anchor_date).
+SEED = data_seed()
+ANCHOR_DATE = anchor_date()
 
 fake = Faker()
 Faker.seed(SEED)
@@ -71,11 +74,8 @@ CHANNELS = ["online", "branch", "atm", "wire", "mobile"]
 
 class DataGenerator:
     def __init__(self):
-        uri = os.getenv("NEO4J_URI", "bolt://localhost:7687")
-        username = os.getenv("NEO4J_USERNAME", "neo4j")
-        password = os.getenv("NEO4J_PASSWORD", "password")
-        self.driver = GraphDatabase.driver(uri, auth=(username, password))
-        self.database = os.getenv("NEO4J_DATABASE", "neo4j")
+        uri, auth, self.database = neo4j_bolt()
+        self.driver = GraphDatabase.driver(uri, auth=auth)
 
         # Store generated IDs for relationships
         self.person_ids = []
@@ -97,13 +97,22 @@ class DataGenerator:
         # Recreate the database rather than DETACH DELETE: deleted internal ids are reused in no fixed
         # order, and GDS FastRP seeds each node's random vector from its internal id, so a reused-id
         # database gives different embeddings (and KNN edges) on every rebuild. A fresh database
-        # allocates ids in creation order. Needs Enterprise; Community falls back to DETACH DELETE.
+        # allocates ids in creation order. Needs Enterprise. GENERATE_ALLOW_DETACH_DELETE=1 falls back to
+        # DETACH DELETE (e.g. on Community), at the cost of a reproducible snapshot.
         try:
             with self.driver.session(database="system") as session:
                 session.run(f"CREATE OR REPLACE DATABASE `{self.database}` WAIT 120 SECONDS").consume()
             print("Database recreated.")
         except Exception as e:
-            print(f"CREATE OR REPLACE DATABASE unavailable ({type(e).__name__}); deleting nodes instead.")
+            if not flag("GENERATE_ALLOW_DETACH_DELETE"):
+                raise SystemExit(
+                    f"CREATE OR REPLACE DATABASE failed ({type(e).__name__}: {e}). The pipeline needs Neo4j "
+                    "Enterprise (docker-compose.yml) so FastRP gets the same internal ids on every build. "
+                    "Set GENERATE_ALLOW_DETACH_DELETE=1 to delete nodes instead (GDS results will not be "
+                    "reproducible)."
+                ) from e
+            print(f"CREATE OR REPLACE DATABASE unavailable ({type(e).__name__}); deleting nodes instead "
+                  "(GENERATE_ALLOW_DETACH_DELETE). GDS results will not be reproducible.")
             with self.driver.session(database=self.database) as session:
                 session.run("MATCH (n) DETACH DELETE n")
             print("Database cleared.")
@@ -1208,18 +1217,17 @@ def main() -> None:
 
     from freezegun import freeze_time
 
-    global SEED, ANCHOR_DATE
-    parser = argparse.ArgumentParser(description="Generate the context graph demo data in Neo4j.")
-    parser.add_argument("--seed", type=int, default=SEED)
-    parser.add_argument("--anchor", default=ANCHOR_DATE, help="ISO datetime used as 'now' for generated dates")
-    args = parser.parse_args()
-    SEED = args.seed
-    ANCHOR_DATE = args.anchor
-    Faker.seed(args.seed)
-    random.seed(args.seed)
+    # The seed and anchor date come from DATA_SEED / DATA_ANCHOR_DATE only: finalize.py writes the same
+    # variables to manifest.json, so a command-line override here would make the manifest lie.
+    argparse.ArgumentParser(
+        description="Generate the context graph demo data in Neo4j. "
+        "Env: DATA_SEED, DATA_ANCHOR_DATE (ISO datetime used as 'now'), PIPELINE_NEO4J_*."
+    ).parse_args()
+    Faker.seed(SEED)
+    random.seed(SEED)
 
     # Freeze the clock for Faker's relative dates only; the Neo4j driver keeps real time.
-    with freeze_time(args.anchor, ignore=["neo4j"]):
+    with freeze_time(ANCHOR_DATE, ignore=["neo4j"]):
         generator = DataGenerator()
         try:
             generator.generate_all()

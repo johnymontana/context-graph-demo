@@ -14,7 +14,8 @@ the templated text. NARRATIVE_MODE=off skips the step.
 
 Env: NARRATIVE_MODEL (default gpt-6-luna), NARRATIVE_MAX_USD (default 5; stops calling the API once
 the estimated spend reaches it), NARRATIVE_INPUT_USD_PER_M / NARRATIVE_OUTPUT_USD_PER_M (prices for
-the estimate), NARRATIVE_CONCURRENCY (default 8).
+the estimate), NARRATIVE_CONCURRENCY (default 8). Failed calls or a budget stop exit non-zero, so the
+build stops instead of shipping templated text; NARRATIVE_ALLOW_PARTIAL=1 accepts a partial run.
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from neo4j import GraphDatabase
+
+from pipeline_env import flag, neo4j_bolt
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -202,11 +205,8 @@ def main() -> int:
     if MODE == "off":
         print(json.dumps({"mode": "off"}))
         return 0
-    driver = GraphDatabase.driver(
-        os.getenv("NEO4J_URI", "bolt://localhost:7687"),
-        auth=(os.getenv("NEO4J_USERNAME", "neo4j"), os.getenv("NEO4J_PASSWORD", "password")),
-    )
-    db = os.getenv("NEO4J_DATABASE", "neo4j")
+    uri, auth, db = neo4j_bolt()
+    driver = GraphDatabase.driver(uri, auth=auth)
     rows = [r.data() for r in driver.execute_query(CONTEXT_QUERY, database_=db).records]
     cache = load_cache()
     work = [(r["id"], build_context(r)) for r in rows]
@@ -268,6 +268,16 @@ def main() -> int:
         "est_usd": round(narrator.spent, 3) if narrator else 0.0,
     }
     print(json.dumps(stats))
+    if failed or budget_stop:
+        # Decisions left with templated text would ship in the snapshot (and a nightly PR) unnoticed.
+        if flag("NARRATIVE_ALLOW_PARTIAL"):
+            log.warning("partial narration allowed (NARRATIVE_ALLOW_PARTIAL): %s failed, budget stop: %s",
+                        failed, budget_stop)
+            return 0
+        log.error("narration incomplete: %s failed calls%s. Rerun (finished narratives are cached), raise "
+                  "NARRATIVE_MAX_USD, or set NARRATIVE_ALLOW_PARTIAL=1 to keep templated text for the rest",
+                  failed, ", stopped at the budget" if budget_stop else "")
+        return 1
     return 0
 
 

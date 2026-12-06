@@ -24,6 +24,12 @@ jobs:
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
     steps:
+      - name: Require the OPENAI_API_KEY secret
+        run: |
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "::error::The OPENAI_API_KEY repository secret is not set. The evals call the model; add the secret and rerun."
+            exit 1
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
@@ -31,10 +37,14 @@ jobs:
           cache: npm
       - run: npm ci
       - name: eve eval
+        # Inputs reach the shell as environment variables, never as interpolated script text.
+        env:
+          EVAL_URL: ${{ inputs.url }}
+          EVAL_TAG: ${{ inputs.tag }}
         run: |
           args=(--junit evals-junit.xml)
-          [ -n "${{ inputs.url }}" ] && args+=(--url "${{ inputs.url }}")
-          [ -n "${{ inputs.tag }}" ] && args+=(--tag "${{ inputs.tag }}")
+          if [ -n "$EVAL_URL" ]; then args+=(--url "$EVAL_URL"); fi
+          if [ -n "$EVAL_TAG" ]; then args+=(--tag "$EVAL_TAG"); fi
           npx eve eval "${args[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: always()

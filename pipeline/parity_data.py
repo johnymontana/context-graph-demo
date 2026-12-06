@@ -9,7 +9,7 @@ Checks, per label and relationship type:
 
 Used by tests/test_parity.py; also runnable on its own:
   uv run python pipeline/parity_data.py --relate out/graph
-Reads NEO4J_URI / NEO4J_USERNAME / NEO4J_PASSWORD / NEO4J_DATABASE from the environment.
+Connects with PIPELINE_NEO4J_* (see pipeline_env.py; defaults match docker-compose.yml).
 Exits 1 on any mismatch. Nodes and relationships the pipeline adds after the pull (none today)
 would show up as "missing in neo4j".
 """
@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import subprocess
 import sys
 from collections import Counter, defaultdict
@@ -28,6 +27,8 @@ from datetime import date, datetime
 from neo4j import GraphDatabase
 from neo4j.time import Date as NeoDate
 from neo4j.time import DateTime as NeoDateTime
+
+from pipeline_env import neo4j_bolt
 
 TYPES_QUERY = """
 MATCH (n) WITH labels(n) AS ls, n UNWIND ls AS l UNWIND keys(n) AS k
@@ -186,11 +187,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--relate", required=True, help="Relate store path")
     args = ap.parse_args()
-    driver = GraphDatabase.driver(
-        os.environ["NEO4J_URI"],
-        auth=(os.environ.get("NEO4J_USERNAME", "neo4j"), os.environ["NEO4J_PASSWORD"]),
-    )
-    report, problems = compare_data(driver, os.environ.get("NEO4J_DATABASE", "neo4j"), args.relate)
+    uri, auth, db = neo4j_bolt()
+    driver = GraphDatabase.driver(uri, auth=auth)
+    report, problems = compare_data(driver, db, args.relate)
     driver.close()
     print(json.dumps(report, indent=2))
     for p in problems[:60]:

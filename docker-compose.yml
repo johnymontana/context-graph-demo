@@ -1,22 +1,22 @@
 # Dev/CI-only Neo4j + GDS for the build-time pipeline (`make graph`). The deployed demo needs no Neo4j.
 # Neo4j 2025.06+ is required: the GDS steps use `CYPHER 25`. Ports default to 17474/17687 so they
-# don't clash with another local Neo4j.
+# don't clash with another local Neo4j. Settings are PIPELINE_NEO4J_* (see pipeline/pipeline_env.py).
 services:
   neo4j:
     image: neo4j:2026.10.2-enterprise
     container_name: context-graph-neo4j
     ports:
-      - "127.0.0.1:${NEO4J_HTTP_PORT:-17474}:7474"
-      - "127.0.0.1:${NEO4J_BOLT_PORT:-17687}:7687"
+      - "127.0.0.1:${PIPELINE_NEO4J_HTTP_PORT:-17474}:7474"
+      - "127.0.0.1:${PIPELINE_NEO4J_BOLT_PORT:-17687}:7687"
     environment:
-      - NEO4J_AUTH=neo4j/${NEO4J_PASSWORD:-pipelinepassword}
+      - NEO4J_AUTH=neo4j/${PIPELINE_NEO4J_PASSWORD:-pipelinepassword}
       - NEO4J_ACCEPT_LICENSE_AGREEMENT=yes
       - NEO4J_PLUGINS=["graph-data-science"]
       - NEO4J_dbms_security_procedures_unrestricted=gds.*
       - NEO4J_dbms_security_procedures_allowlist=gds.*,db.*
     healthcheck:
       # The Neo4j image ships no curl/wget; cypher-shell also proves the database accepts queries.
-      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "${NEO4J_PASSWORD:-pipelinepassword}", "RETURN 1"]
+      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "${PIPELINE_NEO4J_PASSWORD:-pipelinepassword}", "RETURN 1"]
       interval: 5s
       timeout: 20s
       retries: 40
