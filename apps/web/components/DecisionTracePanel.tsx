@@ -84,6 +84,8 @@ export function DecisionTracePanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [full, setFull] = useState<Decision | null>(null);
+  // True when the decision exists only in the agent's sandbox (recorded in this conversation).
+  const [sandboxOnly, setSandboxOnly] = useState(false);
   const [lookalikes, setLookalikes] = useState<{ rows: StructuralMatch[]; ms?: number } | null>(null);
 
   useEffect(() => {
@@ -92,6 +94,7 @@ export function DecisionTracePanel({
     setSimilarDecisions([]);
     setCausalChain(null);
     setFull(null);
+    setSandboxOnly(false);
     setError(null);
     if (!selected) {
       setLoading(false);
@@ -106,6 +109,7 @@ export function DecisionTracePanel({
         const [detail, trace] = await Promise.all([getDecision(selected.id), getDecisionTrace(selected.id, 2)]);
         if (cancelled) return;
         setFull(detail ? { ...selected, ...detail } : null);
+        setSandboxOnly(!detail);
         setSimilarDecisions(trace.similar);
         setCausalChain(trace.causal);
         // Structural lookalikes by FastRP vector, searched live in the browser (exact top-k).
@@ -214,7 +218,7 @@ export function DecisionTracePanel({
           <Text fontSize="sm" color="fg.muted">
             {when(decision)
               ? new Date(when(decision)!).toLocaleString()
-              : loading ? "…" : "Unknown date"}
+              : loading ? "…" : sandboxOnly ? "Recorded in this conversation" : "Unknown date"}
           </Text>
           <Text fontSize="xs" color="fg.subtle" mt={1}>
             ID: {decision.id.slice(0, 8)}...

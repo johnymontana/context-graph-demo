@@ -14,7 +14,7 @@ import {
   captionsFor, colorFor, COMMUNITY_PALETTE, displayName, HIGHLIGHT_COLOR, LABEL_DESCRIPTIONS, nodeSize, RECORDED_COLOR,
 } from "./graph-style";
 
-interface NvlNode { id: string; caption?: string; color?: string; size?: number; selected?: boolean; disabled?: boolean }
+interface NvlNode { id: string; caption?: string; captionSize?: number; color?: string; size?: number; selected?: boolean; disabled?: boolean }
 interface NvlRelationship { id: string; from: string; to: string; caption?: string; color?: string; width?: number; selected?: boolean; disabled?: boolean }
 
 type Selected = { type: "node"; data: GraphNode } | { type: "relationship"; data: GraphRelationship };
@@ -130,6 +130,7 @@ export function ContextGraphView({
       return {
         id: node.id,
         caption: captions.get(node.id),
+        captionSize: fitCaption(captions.get(node.id)),
         color: p.source === "agent" ? RECORDED_COLOR : base,
         size,
         selected: node.id === selectedNodeId || lit,
@@ -417,4 +418,10 @@ function NvlGraph({ nvlRef, nodes, relationships, onNodeClick, onNodeDoubleClick
       nvlOptions={{ layout: "d3Force", renderer: "canvas", initialZoom: 1, minZoom: 0.08, maxZoom: 5, relationshipThickness: 1.5, disableTelemetry: true }}
       nvlCallbacks={nvlCallbacks} mouseEventCallbacks={mouse} style={{ width: "100%", height: "100%" }} />
   );
+}
+
+/** NVL hyphenates and truncates a word that doesn't fit the node: shrink captions with long words. */
+function fitCaption(caption: string | undefined): number | undefined {
+  const longest = Math.max(0, ...(caption ?? "").split(/\s+/).map((w) => w.length));
+  return longest > 8 ? Math.max(0.6, 8 / longest) : undefined;
 }
