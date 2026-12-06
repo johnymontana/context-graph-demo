@@ -14,6 +14,7 @@ import {
   Button,
 } from "@chakra-ui/react";
 import {
+  getDecision,
   getDecisionTrace,
   getStructuralLookalikes,
   type StructuralMatch,
@@ -21,6 +22,24 @@ import {
   type SimilarDecision,
   type CausalChain,
 } from "@/lib/api";
+
+/** Props that make a card act like a button for the keyboard and screen readers too. */
+const clickable = (onClick: () => void, label: string) => ({
+  role: "button",
+  tabIndex: 0,
+  "aria-label": label,
+  cursor: "pointer",
+  onClick,
+  onKeyDown: (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onClick();
+    }
+  },
+  _focusVisible: { outline: "2px solid", outlineColor: "brand.500", outlineOffset: "1px" },
+});
+
+const when = (d: Decision) => d.timestamp ?? d.decision_timestamp;
 
 interface DecisionTracePanelProps {
   decision: Decision | null;
@@ -54,7 +73,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 };
 
 export function DecisionTracePanel({
-  decision,
+  decision: selected,
   onDecisionSelect,
   graphDecisions = [],
 }: DecisionTracePanelProps) {
@@ -63,35 +82,54 @@ export function DecisionTracePanel({
   );
   const [causalChain, setCausalChain] = useState<CausalChain | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [full, setFull] = useState<Decision | null>(null);
+  // True when the decision exists only in the agent's sandbox (recorded in this conversation).
+  const [sandboxOnly, setSandboxOnly] = useState(false);
   const [lookalikes, setLookalikes] = useState<{ rows: StructuralMatch[]; ms?: number } | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     setLookalikes(null);
-    if (!decision) {
-      setSimilarDecisions([]);
-      setCausalChain(null);
+    setSimilarDecisions([]);
+    setCausalChain(null);
+    setFull(null);
+    setSandboxOnly(false);
+    setError(null);
+    if (!selected) {
+      setLoading(false);
       return;
     }
 
     const fetchData = async () => {
       setLoading(true);
       try {
-        const trace = await getDecisionTrace(decision.id, 2);
+        // Links in the trace carry only a summary: read the whole decision. A decision recorded in the
+        // agent's sandbox isn't in the browser's snapshot, so the caller's copy stands.
+        const [detail, trace] = await Promise.all([getDecision(selected.id), getDecisionTrace(selected.id, 2)]);
+        if (cancelled) return;
+        setFull(detail ? { ...selected, ...detail } : null);
+        setSandboxOnly(!detail);
         setSimilarDecisions(trace.similar);
         setCausalChain(trace.causal);
         // Structural lookalikes by FastRP vector, searched live in the browser (exact top-k).
-        getStructuralLookalikes(decision.id, 5)
-          .then((r) => setLookalikes({ rows: r.rows ?? [], ms: r.inspect?.engineMs }))
-          .catch(() => setLookalikes(null));
-      } catch (error) {
-        console.error("Failed to fetch decision data:", error);
+        getStructuralLookalikes(selected.id, 5)
+          .then((r) => { if (!cancelled) setLookalikes({ rows: r.rows ?? [], ms: r.inspect?.engineMs }); })
+          .catch(() => { if (!cancelled) setLookalikes(null); });
+      } catch (e) {
+        if (cancelled) return;
+        console.error("Failed to fetch decision data:", e);
+        setError(e instanceof Error ? e.message : String(e));
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
-    fetchData();
-  }, [decision]);
+    void fetchData();
+    return () => { cancelled = true; };
+  }, [selected]);
+
+  const decision = full ?? selected;
 
   // Only show decisions from the graph
   const decisionsToShow = graphDecisions;
@@ -163,27 +201,37 @@ export function DecisionTracePanel({
             <Badge colorPalette={categoryColor} variant="outline">
               {decision.category}
             </Badge>
-            <Badge
-              colorPalette={
-                decision.status === "approved"
-                  ? "green"
-                  : decision.status === "rejected"
-                    ? "red"
-                    : "yellow"
-              }
-            >
-              {decision.status}
-            </Badge>
+            {decision.status && (
+              <Badge
+                colorPalette={
+                  decision.status === "approved"
+                    ? "green"
+                    : decision.status === "rejected"
+                      ? "red"
+                      : "yellow"
+                }
+              >
+                {decision.status}
+              </Badge>
+            )}
           </HStack>
           <Text fontSize="sm" color="fg.muted">
-            {decision.timestamp
-              ? new Date(decision.timestamp).toLocaleString()
-              : "Unknown date"}
+            {when(decision)
+              ? new Date(when(decision)!).toLocaleString()
+              : loading ? "…" : sandboxOnly ? "Recorded in this conversation" : "Unknown date"}
           </Text>
           <Text fontSize="xs" color="fg.subtle" mt={1}>
             ID: {decision.id.slice(0, 8)}...
           </Text>
         </Box>
+
+        {error && (
+          <Box p={3} borderRadius="md" bg={{ base: "red.50", _dark: "red.950" }} borderWidth="1px" borderColor="red.300">
+            <Text fontSize="sm" color={{ base: "red.700", _dark: "red.200" }}>
+              Couldn&apos;t load this decision&apos;s trace: {error}
+            </Text>
+          </Box>
+        )}
 
         <Separator />
 
@@ -199,22 +247,38 @@ export function DecisionTracePanel({
             fontSize="sm"
             whiteSpace="pre-wrap"
           >
-            {decision.reasoning || "No reasoning provided."}
+            {decision.reasoning || (loading ? <Spinner size="xs" /> : "No reasoning provided.")}
           </Box>
         </Box>
 
-        {/* Confidence */}
-        <HStack gap={4}>
+        {/* Confidence, maker, policies */}
+        <HStack gap={6} align="start" flexWrap="wrap">
           <Box>
             <Text fontSize="xs" color="fg.muted" mb={1}>
               Confidence Score
             </Text>
             <Text fontWeight="medium">
-              {(decision.confidence ?? decision.confidence_score)
-                ? `${((decision.confidence ?? decision.confidence_score ?? 0) * 100).toFixed(0)}%`
+              {typeof decision.confidence_score === "number"
+                ? `${(decision.confidence_score * 100).toFixed(0)}%`
                 : "N/A"}
             </Text>
           </Box>
+          {decision.made_by && (
+            <Box>
+              <Text fontSize="xs" color="fg.muted" mb={1}>
+                Made by
+              </Text>
+              <Text fontWeight="medium">{decision.made_by}</Text>
+            </Box>
+          )}
+          {!!decision.policies?.length && (
+            <Box minW={0} flex={1}>
+              <Text fontSize="xs" color="fg.muted" mb={1}>
+                Policies applied
+              </Text>
+              <Text fontSize="sm">{decision.policies.join(", ")}</Text>
+            </Box>
+          )}
         </HStack>
 
         {/* Risk Factors */}
@@ -338,8 +402,9 @@ export function DecisionTracePanel({
               </Text>
               <VStack gap={1.5} align="stretch">
                 {lookalikes.rows.map((m) => (
-                  <HStack key={m.id} p={2} borderRadius="md" bg="bg.subtle" cursor="pointer" _hover={{ bg: "bg.emphasized" }} gap={2}
-                    onClick={() => onDecisionSelect({ id: m.id, decision_type: m.decision_type, category: m.category, reasoning: m.summary ?? "", risk_factors: [], status: "" })}>
+                  <HStack key={m.id} p={2} borderRadius="md" bg="bg.subtle" _hover={{ bg: "bg.emphasized" }} gap={2}
+                    {...clickable(() => onDecisionSelect({ id: m.id, decision_type: m.decision_type, category: m.category, reasoning: m.summary ?? "", risk_factors: [], status: "" }),
+                      `Open ${m.decision_type.replace(/_/g, " ")} decision`)}>
                     <Badge size="xs" colorPalette={CATEGORY_COLORS[m.category] || "gray"}>{m.category}</Badge>
                     <Text fontSize="xs" flex={1} lineClamp={1}>{m.decision_type.replace(/_/g, " ")}{m.summary ? ` · ${m.summary}` : ""}</Text>
                     <Text fontSize="2xs" color="fg.muted" fontFamily="mono">{m.score.toFixed(3)}</Text>
@@ -370,9 +435,8 @@ function RecentDecisionCard({
       bg="bg.subtle"
       p={3}
       borderRadius="md"
-      cursor="pointer"
       _hover={{ bg: "bg.emphasized" }}
-      onClick={onClick}
+      {...clickable(onClick, `Open ${decision.decision_type.replace(/_/g, " ")} decision`)}
       borderLeftWidth="3px"
       borderLeftColor={`${typeColor}.500`}
     >
@@ -385,12 +449,9 @@ function RecentDecisionCard({
             {decision.category}
           </Badge>
         </HStack>
-        {(decision.confidence ?? decision.confidence_score) && (
+        {typeof decision.confidence_score === "number" && (
           <Text fontSize="xs" color="fg.muted">
-            {(
-              (decision.confidence ?? decision.confidence_score ?? 0) * 100
-            ).toFixed(0)}
-            % conf
+            {(decision.confidence_score * 100).toFixed(0)}% conf
           </Text>
         )}
       </HStack>
@@ -400,8 +461,8 @@ function RecentDecisionCard({
       </Text>
       <HStack justify="space-between" mt={2}>
         <Text fontSize="xs" color="fg.subtle">
-          {decision.timestamp
-            ? new Date(decision.timestamp).toLocaleDateString()
+          {when(decision)
+            ? new Date(when(decision)!).toLocaleDateString()
             : ""}
         </Text>
         {Array.isArray(decision.risk_factors) &&
@@ -433,9 +494,8 @@ function DecisionCard({
       bg="bg.subtle"
       p={2}
       borderRadius="md"
-      cursor="pointer"
       _hover={{ bg: "bg.emphasized" }}
-      onClick={onClick}
+      {...clickable(onClick, `Open ${direction === "cause" ? "cause" : "effect"}: ${decision.decision_type.replace(/_/g, " ")}`)}
       mb={1}
     >
       <HStack gap={2}>
@@ -469,9 +529,8 @@ function SimilarDecisionCard({
       bg="bg.subtle"
       p={3}
       borderRadius="md"
-      cursor="pointer"
       _hover={{ bg: "bg.emphasized" }}
-      onClick={onClick}
+      {...clickable(onClick, `Open similar decision: ${decision.decision_type.replace(/_/g, " ")}`)}
     >
       <HStack justify="space-between" mb={1}>
         <Badge size="sm" colorPalette={typeColor}>

@@ -5,17 +5,17 @@
 // a status strip says what it is doing and what it costs, each step can show the Cypher Relate ran,
 // and names in answers are clickable entities that light up their node in the graph.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Badge, Box, Button, Code, Collapsible, Flex, HStack, IconButton, Input, Spinner, Table, Text, VStack,
 } from "@chakra-ui/react";
 import {
-  LuBrain, LuCheck, LuChevronDown, LuChevronRight, LuCircleX, LuCode, LuHand, LuSend, LuSparkles, LuSquare, LuUsers,
+  LuBrain, LuCheck, LuChevronDown, LuChevronRight, LuCircleX, LuCode, LuHand, LuPlus, LuSend, LuSparkles, LuSquare, LuUsers, LuX,
 } from "react-icons/lu";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useEveAgent, type EveMessage, type EveMessagePart, type EveToolPart } from "eve/react";
-import { activity, callPreview, openInteractions, usage } from "eve/events";
+import { activity, callPreview, openInteractions, session as sessionOf, usage } from "eve/events";
 import type { ConversationAgentSession } from "eve/client";
 import type { Decision, GraphData, GraphNode } from "@/lib/api";
 import type { QueryLogEntry } from "../../../agent/lib/inspect";
@@ -25,6 +25,7 @@ import { colorFor, displayName, humanize } from "./graph-style";
 export interface ChatInterfaceProps {
   sessionId?: string;
   selectedNode?: GraphNode | null;
+  onClearSelection: () => void;
   onDecisionSelect: (decision: Decision) => void;
   onGraphUpdate: (data: GraphData) => void;
   onHighlight: (ids: string[]) => void;
@@ -69,15 +70,31 @@ const estimateUsd = (u: { inputTokens: number; cacheReadTokens: number; outputTo
   typeof u.costUsd === "number" ? u.costUsd : (Math.max(0, u.inputTokens - u.cacheReadTokens) * 1.25 + u.cacheReadTokens * 0.125 + u.outputTokens * 10) / 1e6;
 const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
 
-export function ChatInterface({ sessionId, selectedNode, onDecisionSelect, onGraphUpdate, onHighlight, onEntityClick, onInspect }: ChatInterfaceProps) {
+export function ChatInterface({
+  sessionId, selectedNode, onClearSelection, onDecisionSelect, onGraphUpdate, onHighlight, onEntityClick, onInspect,
+}: ChatInterfaceProps) {
   const [input, setInput] = useState("");
-  const endRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
   const inputRef = useRef<HTMLInputElement>(null);
   const selectedRef = useRef<GraphNode | null | undefined>(selectedNode);
   selectedRef.current = selectedNode;
 
+  // A new conversation gets its URL (/s/<id>) only once its first message is sent: a prewarmed
+  // session nobody writes to stays off the address bar.
+  const sent = useRef(false);
+  const sessionRef = useRef<string | undefined>(undefined);
+  const syncUrl = useCallback(() => {
+    const id = sessionRef.current;
+    // Without remounting (Next's router would cut the stream).
+    if (!sessionId && sent.current && id && !window.location.pathname.startsWith("/s/")) {
+      History.prototype.replaceState.call(window.history, window.history.state, "", `/s/${encodeURIComponent(id)}`);
+    }
+  }, [sessionId]);
+
   const agent = useEveAgent({
-    ...(sessionId ? { initialSession: { sessionId, streamIndex: 0 }, resume: true } : { prewarm: true }),
+    // No prewarm on mount: a session and its sandbox start only when the visitor shows intent (warm()).
+    ...(sessionId ? { initialSession: { sessionId, streamIndex: 0 }, resume: true } : {}),
     followAgents: ({ depth }) => depth <= 2,
     prepareSend: (turn) => {
       const n = selectedRef.current;
@@ -91,15 +108,23 @@ export function ChatInterface({ sessionId, selectedNode, onDecisionSelect, onGra
       };
     },
     onSessionChange: (s) => {
-      // Give the conversation its own URL without remounting (Next's router would cut the stream).
-      if (!sessionId && s?.sessionId && !window.location.pathname.startsWith("/s/")) {
-        History.prototype.replaceState.call(window.history, window.history.state, "", `/s/${encodeURIComponent(s.sessionId)}`);
-      }
+      sessionRef.current = s?.sessionId;
+      syncUrl();
     },
   });
+  const agentRef = useRef(agent);
+  agentRef.current = agent;
 
   const resuming = agent.status === "resuming";
   const busy = agent.status === "busy";
+
+  // Create the session (and start its sandbox) once the visitor focuses the input, types, or points at a suggestion.
+  const warmed = useRef(false);
+  const warm = useCallback(() => {
+    if (sessionId || warmed.current) return;
+    warmed.current = true;
+    agentRef.current.prewarm().catch(() => { warmed.current = false; });
+  }, [sessionId]);
 
   // Feed the graph panel: every graph from the most recent turn that produced one.
   const lastGraphKey = useRef("");
@@ -144,29 +169,57 @@ export function ChatInterface({ sessionId, selectedNode, onDecisionSelect, onGra
     }
   }, [agent.messages, agent.view, onHighlight]);
 
+  // Follow the answer as it streams while the reader is at the bottom; leave them be if they scrolled up.
+  const onScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  }, []);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [agent.messages.length]);
+    const el = scrollRef.current;
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [agent.messages, agent.error]);
 
   const send = useCallback((text: string) => {
     const message = text.trim();
     if (!message || resuming) return;
     setInput("");
-    void agent.send(message);
-  }, [agent, resuming]);
+    sent.current = true;
+    atBottom.current = true;
+    void agentRef.current.send(message).then(syncUrl, () => {});
+  }, [resuming, syncUrl]);
 
-  const looseInteractions = useMemo(
-    () => openInteractions(agent.view).filter((i) => !i.call && i.request.kind !== "sign-in" && i.answer === undefined),
-    [agent.view],
-  );
-  const answer = useCallback((interactionId: string, optionId: string) => void agent.respond([{ interactionId, optionId }]), [agent]);
+  const open = useMemo(() => openInteractions(agent.view).filter((i) => i.answer === undefined), [agent.view]);
+  // The session's cost limit tripped: eve asks whether to continue. The demo never offers that (accepting
+  // would start a new usage window); the agent's cost-cap hook also ends the session if it gets past.
+  // A budget prompt with an `origin` comes from a precedent researcher (subagent) hitting its own cap:
+  // decline it so the parent carries on without that researcher.
+  const fromChild = (i: (typeof open)[number]) => !!(i as { origin?: unknown }).origin;
+  // A demo session only ends at the cost cap (agent/hooks/cost-cap.ts) or a timeout.
+  const capEnded = sessionOf(agent.view).status === "ended";
+  const budgetReached = capEnded || open.some((i) => i.request.kind === "budget" && !fromChild(i));
+  const looseInteractions = open.filter((i) => !i.call && i.request.kind !== "sign-in" && i.request.kind !== "budget");
+  const answer = useCallback((interactionId: string, optionId: string) => void agentRef.current.respond([{ interactionId, optionId }]), []);
+  const declined = useRef(new Set<string>());
+  useEffect(() => {
+    for (const i of open) {
+      if (i.request.kind !== "budget" || !fromChild(i) || declined.current.has(i.interactionId)) continue;
+      const deny = i.request.options?.find((o) => o.id === "deny");
+      if (!deny) continue;
+      declined.current.add(i.interactionId);
+      answer(i.interactionId, deny.id);
+    }
+  }, [open, answer]);
 
-  // Entities for clickable names: every node any tool in this conversation returned.
-  const entities = useMemo(() => buildEntityIndex(agent.messages), [agent.messages]);
+  // Entities for clickable names: every node any tool in this conversation returned. Rebuilt only
+  // when that set of nodes changes, not on every streamed token.
+  const graphNodes = collectGraphNodes(agent.messages);
+  const graphNodesKey = [...graphNodes.keys()].join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const entities = useMemo(() => buildEntityIndex(graphNodes), [graphNodesKey]);
 
   return (
     <Flex direction="column" h="100%">
-      <Box flex={1} overflowY="auto" px={{ base: 3, md: 4 }} py={3}>
+      <Box ref={scrollRef} onScroll={onScroll} flex={1} overflowY="auto" px={{ base: 3, md: 4 }} py={3}>
         <VStack gap={4} align="stretch">
           {agent.messages.length === 0 && !resuming && (
             <Box py={{ base: 2, md: 4 }}>
@@ -178,6 +231,7 @@ export function ChatInterface({ sessionId, selectedNode, onDecisionSelect, onGra
                 {SUGGESTIONS.map((s) => (
                   <Box key={s.title} as="button" textAlign="left" p={3} borderRadius="lg" borderWidth="1px" borderColor="border.default"
                     bg="bg.surface" _hover={{ borderColor: "brand.400", bg: "bg.subtle" }} transition="all 0.15s"
+                    onMouseEnter={warm} onFocus={warm}
                     onClick={() => { setInput(s.prompt); inputRef.current?.focus(); }}>
                     <HStack mb={0.5}><Text fontSize="sm" fontWeight="medium">{s.title}</Text><Badge size="xs" variant="subtle" colorPalette="brand">{s.tag}</Badge></HStack>
                     <Text fontSize="xs" color="fg.muted" lineClamp={2}>{s.prompt}</Text>
@@ -195,7 +249,7 @@ export function ChatInterface({ sessionId, selectedNode, onDecisionSelect, onGra
             m.role === "user" ? (
               <UserBubble key={m.id} message={m} />
             ) : (
-              <AssistantMessage key={m.id} message={m} view={agent.view} agents={agent.agents} disabled={resuming} entities={entities}
+              <AssistantMessage key={m.id} message={m} view={agent.view} agents={agent.agents} disabled={resuming || budgetReached} entities={entities}
                 onAnswer={answer} onDecisionSelect={onDecisionSelect} onEntityClick={onEntityClick} onInspect={onInspect} />
             ),
           )}
@@ -207,34 +261,41 @@ export function ChatInterface({ sessionId, selectedNode, onDecisionSelect, onGra
             </Box>
           ))}
 
-          {agent.error && (
+          {budgetReached ? (
+            <BudgetNotice />
+          ) : agent.error && (
             <Box p={3} borderRadius="md" bg={{ base: "red.50", _dark: "red.950" }} borderWidth="1px" borderColor="red.300">
               <Text fontSize="sm" color={{ base: "red.700", _dark: "red.200" }}>{friendlyError(agent.error)}</Text>
             </Box>
           )}
-          <div ref={endRef} />
         </VStack>
       </Box>
 
-      <StatusStrip view={agent.view} busy={busy} />
+      <StatusStrip view={agent.view} busy={busy} budgetReached={budgetReached} />
 
       <Box px={{ base: 3, md: 4 }} pb={3} pt={2} bg="bg.surface">
         {selectedNode && (
-          <Text fontSize="xs" color="fg.muted" mb={1.5} lineClamp={1}>
-            Context: <Box as="span" display="inline-block" w="8px" h="8px" borderRadius="full" bg={colorFor(selectedNode.labels[0] ?? "")} mr={1} />
-            <b>{displayName(selectedNode)}</b> is sent with your next message
-          </Text>
+          <HStack gap={1} mb={1.5} fontSize="xs" color="fg.muted">
+            <Text lineClamp={1} flex={1}>
+              Context: <Box as="span" display="inline-block" w="8px" h="8px" borderRadius="full" bg={colorFor(selectedNode.labels[0] ?? "")} mr={1} />
+              <b>{displayName(selectedNode)}</b> is sent with your next message
+            </Text>
+            <IconButton aria-label="Don't send the selected node" title="Don't send it" size="2xs" variant="ghost" onClick={onClearSelection}>
+              <LuX />
+            </IconButton>
+          </HStack>
         )}
         <Flex gap={2} align="center" borderWidth="1px" borderColor="border.emphasized" borderRadius="xl" pl={3} pr={1} py={1}
           bg="bg.canvas" _focusWithin={{ borderColor: "brand.500", boxShadow: "0 0 0 1px var(--chakra-colors-brand-500)" }}>
-          <Input ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} disabled={resuming} variant="flushed" border="none"
-            _focusVisible={{ boxShadow: "none" }} size="sm" flex={1}
+          <Input ref={inputRef} value={input} disabled={resuming || budgetReached} variant="flushed" border="none"
+            aria-label="Message the decision assistant" _focusVisible={{ boxShadow: "none" }} size="sm" flex={1}
+            onFocus={warm} onChange={(e) => { setInput(e.target.value); warm(); }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); send(input); } }}
-            placeholder={busy ? "Add to the current request…" : "Ask about a customer, account, decision or policy…"} />
+            placeholder={budgetReached ? "Start a new conversation to continue" : busy ? "Add to the current request…" : "Ask about a customer, account, decision or policy…"} />
           {busy ? (
             <IconButton aria-label="Stop" size="sm" variant="ghost" colorPalette="red" onClick={() => void agent.cancel()}><LuSquare /></IconButton>
           ) : (
-            <IconButton aria-label="Send message" size="sm" colorPalette="brand" borderRadius="lg" disabled={resuming || !input.trim()} onClick={() => send(input)}>
+            <IconButton aria-label="Send message" size="sm" colorPalette="brand" borderRadius="lg" disabled={resuming || budgetReached || !input.trim()} onClick={() => send(input)}>
               <LuSend />
             </IconButton>
           )}
@@ -244,12 +305,22 @@ export function ChatInterface({ sessionId, selectedNode, onDecisionSelect, onGra
   );
 }
 
-function StatusStrip({ view, busy }: { view: ReturnType<typeof useEveAgent>["view"]; busy: boolean }) {
+function BudgetNotice() {
+  return (
+    <Box p={3} borderRadius="md" bg={{ base: "orange.50", _dark: "orange.950" }} borderWidth="1px" borderColor="orange.300">
+      <Text fontSize="sm" mb={2}>This conversation reached its demo budget. Start a new conversation to continue.</Text>
+      <Button asChild size="xs" colorPalette="brand"><a href="/"><LuPlus /> New conversation</a></Button>
+    </Box>
+  );
+}
+
+function StatusStrip({ view, busy, budgetReached }: { view: ReturnType<typeof useEveAgent>["view"]; busy: boolean; budgetReached: boolean }) {
   const a = activity(view);
   const u = usage(view).total;
   const tokens = u.inputTokens + u.outputTokens;
   let label: string | null = null;
-  if (a.kind === "thinking") label = "Thinking…";
+  if (budgetReached) label = null;
+  else if (a.kind === "thinking") label = "Thinking…";
   else if (a.kind === "calling") label = `Calling ${a.names.map((n) => n.replace(/^.*\./, "")).join(", ")}…`;
   else if (a.kind === "waiting-on-interaction") label = "Waiting for your approval";
   else if (a.kind === "waiting-on-tasks") label = "Waiting on background tasks…";
@@ -258,7 +329,8 @@ function StatusStrip({ view, busy }: { view: ReturnType<typeof useEveAgent>["vie
   if (!label && !tokens) return null;
   return (
     <Flex px={{ base: 3, md: 4 }} py={1.5} gap={2} align="center" borderTopWidth="1px" borderColor="border.default" bg="bg.subtle" fontSize="xs" minH="30px">
-      {label ? <><Spinner size="xs" color="brand.500" /><Text color="fg.muted" lineClamp={1} flex={1}>{label}</Text></> : <Text color="fg.subtle" flex={1}>Ready</Text>}
+      {label ? <><Spinner size="xs" color="brand.500" /><Text color="fg.muted" lineClamp={1} flex={1}>{label}</Text></>
+        : <Text color="fg.subtle" flex={1}>{budgetReached ? "Demo budget reached" : "Ready"}</Text>}
       {tokens > 0 && (
         <Text color="fg.muted" flexShrink={0} title={`${u.inputTokens.toLocaleString()} input (${u.cacheReadTokens.toLocaleString()} cached) · ${u.outputTokens.toLocaleString()} output tokens`}>
           {compact(tokens)} tokens · ~${estimateUsd(u).toFixed(3)}
@@ -270,7 +342,7 @@ function StatusStrip({ view, busy }: { view: ReturnType<typeof useEveAgent>["vie
 
 function friendlyError(error: unknown): string {
   const msg = error instanceof Error ? error.message : String(error);
-  if (/budget|usage limit|sessionUsage/i.test(msg)) return "This conversation reached its demo budget. Start a new conversation to continue.";
+  if (/budget|usage limit|sessionUsage|cost-cap|SessionNotActive|409/i.test(msg)) return "This conversation reached its demo budget. Start a new conversation to continue.";
   if (/401|403|bot/i.test(msg)) return "The request was blocked. Reload the page and try again.";
   if (/429/.test(msg)) return "Too many requests right now. Please wait a moment and try again.";
   return msg;
@@ -290,7 +362,7 @@ function UserBubble({ message }: { message: EveMessage }) {
 
 type Interactions = { onAnswer: (interactionId: string, optionId: string) => void; onDecisionSelect: (d: Decision) => void };
 
-function AssistantMessage({ message, view, agents, disabled, entities, onAnswer, onDecisionSelect, onEntityClick, onInspect }: Interactions & {
+type AssistantMessageProps = Interactions & {
   message: EveMessage;
   view: ReturnType<typeof useEveAgent>["view"];
   agents: Readonly<Record<string, ConversationAgentSession>>;
@@ -298,7 +370,26 @@ function AssistantMessage({ message, view, agents, disabled, entities, onAnswer,
   entities: EntityIndex;
   onEntityClick: (n: GraphNode) => void;
   onInspect: (t: InspectorTarget) => void;
-}) {
+};
+
+const REMARK_PLUGINS = [remarkGfm];
+
+/** Whether the message still reads the live session view (a streaming reply, running steps, an open approval). */
+const isLive = (m: EveMessage) =>
+  m.metadata?.status === "streaming" || toolParts(m).some((t) => RUNNING.has(t.state) || t.interaction?.status === "open");
+const ownsAgents = (m: EveMessage, agents: AssistantMessageProps["agents"]) => {
+  const calls = new Set(toolParts(m).map((t) => t.callId));
+  return Object.values(agents).some((a) => "callId" in a.owner && calls.has(a.owner.callId));
+};
+
+// A settled answer doesn't re-render for every token of the next one: the view and child agents
+// only matter to a message that is still live or that shows subagent cards.
+const AssistantMessage = memo(AssistantMessageBody, (a, b) =>
+  a.message === b.message && a.disabled === b.disabled && a.entities === b.entities && a.onAnswer === b.onAnswer &&
+  a.onDecisionSelect === b.onDecisionSelect && a.onEntityClick === b.onEntityClick && a.onInspect === b.onInspect &&
+  (a.view === b.view || !isLive(b.message)) && (a.agents === b.agents || !ownsAgents(b.message, b.agents)));
+
+function AssistantMessageBody({ message, view, agents, disabled, entities, onAnswer, onDecisionSelect, onEntityClick, onInspect }: AssistantMessageProps) {
   const tools = toolParts(message);
   const streaming = message.metadata?.status === "streaming";
   const approvals = tools.filter((t) => t.interaction?.status === "open" && t.interaction.request.kind === "approval");
@@ -327,10 +418,10 @@ function AssistantMessage({ message, view, agents, disabled, entities, onAnswer,
       {recorded.map((t) => <RecordedDecisionCard key={t.callId} part={t} onSelect={onDecisionSelect} />)}
       {texts.map((p, i) => (
         <Box key={p.id ?? i} fontSize="sm" lineHeight="tall">
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdown}>{linkEntities(p.text, entities)}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={markdown}>{linkEntities(p.text, entities)}</ReactMarkdown>
         </Box>
       ))}
-      {streaming && !tools.some((t) => RUNNING.has(t.state)) && <Spinner size="xs" color="brand.500" mt={1} />}
+      {streaming && !disabled && !tools.some((t) => RUNNING.has(t.state)) && <Spinner size="xs" color="brand.500" mt={1} />}
     </Box>
   );
 }
@@ -403,14 +494,17 @@ function Step({ part, view, agents, onInspect }: {
   return (
     <Box position="relative" pl={6} py={1}>
       <Box position="absolute" left={0} top="7px" bg="bg.surface" borderRadius="full"><StepIcon state={part.state} approval={approval} /></Box>
-      <HStack gap={2} align="center" cursor="pointer" onClick={() => setOpen((o) => !o)}>
-        <Text fontSize="sm" color={running ? "fg" : "fg.muted"} fontWeight={running ? "medium" : "normal"} lineClamp={1} flex={1}>{label}</Text>
+      <HStack gap={2} align="center">
+        <HStack as="button" gap={2} flex={1} minW={0} textAlign="left" cursor="pointer" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+          borderRadius="sm" _focusVisible={{ outline: "2px solid", outlineColor: "brand.500" }}>
+          <Text fontSize="sm" color={running ? "fg" : "fg.muted"} fontWeight={running ? "medium" : "normal"} lineClamp={1} flex={1}>{label}</Text>
+          {open ? <LuChevronDown /> : <LuChevronRight />}
+        </HStack>
         {queries.length > 0 && !running && (
-          <Button size="2xs" variant="ghost" color="fg.muted" onClick={(e) => { e.stopPropagation(); onInspect(part); }} title="The Cypher this step ran, with Relate's plan">
-            <LuCode /> {engineMs > 0 ? `${engineMs < 10 ? engineMs.toFixed(1) : Math.round(engineMs)} ms` : "query"}
+          <Button size="2xs" variant="ghost" color="fg.muted" onClick={() => onInspect(part)} title="The Cypher this step ran, with Relate's plan">
+            <LuCode /> Query{engineMs > 0 ? ` · ${engineMs < 10 ? engineMs.toFixed(1) : Math.round(engineMs)} ms` : ""}
           </Button>
         )}
-        {open ? <LuChevronDown /> : <LuChevronRight />}
       </HStack>
       {running && progress?.phase && (
         <Box mt={0.5}>
@@ -492,9 +586,14 @@ type EntityIndex = { names: { text: string; node: GraphNode; ci: boolean }[]; re
 const ENTITY_LABELS = new Set(["Person", "Organization", "Account", "Policy", "Employee", "Decision"]);
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function buildEntityIndex(messages: readonly EveMessage[]): EntityIndex {
+/** Every node any tool in the conversation returned, by id (later payloads win). */
+function collectGraphNodes(messages: readonly EveMessage[]): Map<string, GraphNode> {
   const nodes = new Map<string, GraphNode>();
   for (const m of messages) for (const t of toolParts(m)) graphOf(t)?.nodes.forEach((n) => nodes.set(n.id, n));
+  return nodes;
+}
+
+function buildEntityIndex(nodes: Map<string, GraphNode>): EntityIndex {
   const byText = new Map<string, GraphNode[]>();
   for (const n of nodes.values()) {
     const label = n.labels[0] ?? "";
@@ -548,6 +647,14 @@ function markdownComponents(idx: EntityIndex, onEntityClick: (n: GraphNode) => v
         }
       }
       return <a href={href} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>{children}</a>;
+    },
+    // Never load an image URL the model wrote (a prompt-injected one could track or exfiltrate): show it as a link.
+    img: ({ src, alt }) => {
+      const url = typeof src === "string" && /^https?:\/\//i.test(src) ? src : undefined;
+      const text = `Image: ${alt || url || "unavailable"}`;
+      return url
+        ? <a href={url} target="_blank" rel="noopener noreferrer nofollow" style={{ textDecoration: "underline" }}>{text}</a>
+        : <Text as="span" color="fg.muted">{text}</Text>;
     },
     table: ({ children }) => <Box overflowX="auto" my={2}><Table.Root size="sm" variant="outline">{children}</Table.Root></Box>,
     thead: ({ children }) => <Table.Header>{children}</Table.Header>,
