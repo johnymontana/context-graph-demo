@@ -1,0 +1,136 @@
+{
+  "built_at": "2026-12-05T22:46:09.967423+00:00",
+  "relate_version": "v1.5.0",
+  "neo4j_version": "2026.10.2",
+  "gds_version": "2026.10.2",
+  "gds_run_at": "2026-12-05T22:35:04.178558Z",
+  "gds_settings": {
+    "concurrency": 1,
+    "decision_projection": "Decision-Decision via causal/precedent links, shared entities, and accounts sharing a high share of transactions (undirected SHARES_FACTORS)",
+    "fastrp": {
+      "concurrency": 1,
+      "embedding_dimension": 128,
+      "iteration_weights": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "random_seed": 42
+    },
+    "knn": {
+      "concurrency": 1,
+      "initial_sampler": "randomWalk",
+      "random_seed": 42,
+      "similarity_cutoff": 0.6,
+      "top_k": 10
+    },
+    "leiden": {
+      "concurrency": 1,
+      "random_seed": 42
+    },
+    "node_similarity": {
+      "concurrency": 1,
+      "similarity_cutoff": 0.2,
+      "top_k": 5,
+      "use_components": true
+    },
+    "pagerank_decisions": {
+      "concurrency": 1,
+      "scaler": "MinMax"
+    },
+    "pagerank_flagged": {
+      "concurrency": 1,
+      "scaler": "MinMax"
+    },
+    "seed": 42
+  },
+  "gds_results": {
+    "account_communities": 11,
+    "decision_communities": 102,
+    "fastrp_nodes": 600,
+    "flagged_influence_accounts": 350,
+    "isolated_decisions": 68,
+    "knn_cross_component_deleted": 161,
+    "knn_relationships": 5025,
+    "node_similarity_relationships": 224
+  },
+  "data_seed": 42,
+  "data_anchor_date": "2026-11-01T00:00:00",
+  "embeddings": {
+    "mode": "openai",
+    "model": "text-embedding-3-small",
+    "dimensions": 1536
+  },
+  "label_counts": {
+    "Account": 350,
+    "AccountCommunity": 11,
+    "Alert": 80,
+    "Decision": 600,
+    "DecisionCommunity": 102,
+    "Employee": 30,
+    "GraphBuild": 1,
+    "Organization": 50,
+    "Person": 200,
+    "Policy": 15,
+    "SupportTicket": 100,
+    "Transaction": 2000
+  },
+  "relationship_counts": {
+    "ABOUT": 867,
+    "APPLIED_POLICY": 323,
+    "ASSIGNED_TO": 123,
+    "BELONGS_TO_ACCOUNT_COMMUNITY": 350,
+    "BELONGS_TO_DECISION_COMMUNITY": 600,
+    "CAUSED": 47,
+    "COUNTERPARTY": 400,
+    "FROM_ACCOUNT": 2000,
+    "HAS_SIMILAR_FACTORS": 5025,
+    "INFLUENCED": 59,
+    "MADE_BY": 600,
+    "OWNS": 350,
+    "OWNS_ACCOUNT": 52,
+    "PRECEDENT_FOR": 28,
+    "REGARDING": 97,
+    "RELATED_TO": 9,
+    "RESOLVED_BY": 48,
+    "SHARES_HIGH_PERCENTAGE_OF_TRANSACTIONS_WITH": 224,
+    "SUBMITTED_BY": 100,
+    "TO_ACCOUNT": 2000,
+    "TRIGGERED_BY": 54,
+    "WORKS_FOR": 146
+  },
+  "indexes": [
+    {
+      "name": "decision_fastrp_idx",
+      "type": "VECTOR",
+      "state": "ONLINE"
+    },
+    {
+      "name": "decision_reasoning_idx",
+      "type": "VECTOR",
+      "state": "ONLINE"
+    },
+    {
+      "name": "decision_text_ft",
+      "type": "FULLTEXT",
+      "state": "ONLINE"
+    },
+    {
+      "name": "person_name_ft",
+      "type": "FULLTEXT",
+      "state": "ONLINE"
+    },
+    {
+      "name": "policy_description_idx",
+      "type": "VECTOR",
+      "state": "ONLINE"
+    },
+    {
+      "name": "policy_text_ft",
+      "type": "FULLTEXT",
+      "state": "ONLINE"
+    }
+  ],
+  "store_sha256": "731475134e5aea7a5af342ebb22117748ac43ca33172514a9343d37a0d3da7b8"
+}

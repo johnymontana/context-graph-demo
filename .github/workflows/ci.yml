@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  agent-and-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: 26
+          cache: npm
+      - uses: ./.github/actions/setup-relate
+      - run: npm ci
+      - name: Typecheck (agent, evals, tests, web)
+        run: npm run typecheck
+      - name: Tool tests against the committed snapshot (local Relate servers, hash embeddings)
+        run: npm test
+      - name: Snapshot integrity (manifest checksum matches the committed store)
+        run: node scripts/verify-snapshot.ts
+      - name: Build the agent (includes the sandbox template)
+        run: npx eve build
+      - name: Build the web app
+        run: npm run build:web
+
+  pipeline-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+      - run: uv run --project pipeline ruff check pipeline

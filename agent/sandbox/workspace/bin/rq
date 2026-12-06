@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# rq PORT
+#
+# Runs one or more Relate Query API statements inside the sandbox, starting the
+# Relate server for PORT first if it is not answering (sandboxes stop when idle:
+# files survive, processes do not). Statements arrive as JSON lines
+# ({"statement": ..., "parameters": {...}}) in $RQ_PAYLOAD, so a tool call needs
+# only one sandbox.run() and no file write.
+#
+#   7401 -> writer      (relate serve, the only process that writes the store)
+#   7402 -> read-only   (relate serve --read-only=live, for model-written Cypher)
+#
+# Output: "#rq started=<0|1> start_ms=<n>" then, per statement,
+# "#rs status=<http> query_ms=<n>" followed by the raw Query API JSON response.
+set -euo pipefail
+
+PORT="$1"
+WS="$(cd "$(dirname "$0")/.." && pwd)"
+DB="$WS/graph"
+STATE="$WS/.relate"
+mkdir -p "$STATE"
+
+if [ ! -s "$STATE/pw" ]; then
+  (umask 077 && head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$STATE/pw")
+fi
+PW="$(cat "$STATE/pw")"
+
+now_ms() { date +%s%3N; }
+up() { curl -s -o /dev/null -m 0.5 "http://127.0.0.1:$PORT/"; }
+
+started=0
+start_ms=0
+if ! up; then
+  t0=$(now_ms)
+  exec 9>"$STATE/start-$PORT.lock"
+  flock 9
+  if ! up; then
+    case "$PORT" in
+      7401) mode=() ;;
+      7402) mode=(--read-only=live) ;;
+      *) echo "rq: unknown port $PORT" >&2; exit 2 ;;
+    esac
+    setsid nohup relate serve --http "$PORT" --auth "relate:$PW" "${mode[@]}" \
+      --database "$DB" >>"$STATE/serve-$PORT.log" 2>&1 </dev/null &
+    for _ in $(seq 1 150); do
+      up && break
+      sleep 0.1
+    done
+    up || { echo "rq: relate serve on $PORT did not start" >&2; tail -20 "$STATE/serve-$PORT.log" >&2; exit 3; }
+    started=1
+  fi
+  flock -u 9
+  start_ms=$(( $(now_ms) - t0 ))
+fi
+
+echo "#rq started=$started start_ms=$start_ms"
+[ -n "${RQ_PAYLOAD:-}" ] || exit 0
+
+body="$STATE/resp-$$.json"
+trap 'rm -f "$body"' EXIT
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  t1=$(now_ms)
+  status=$(printf '%s' "$line" | curl -s -o "$body" -w '%{http_code}' -u "relate:$PW" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json' \
+    --data-binary @- "http://127.0.0.1:$PORT/db/neo4j/query/v2")
+  echo "#rs status=$status query_ms=$(( $(now_ms) - t1 ))"
+  cat "$body"
+  echo
+done <<<"$RQ_PAYLOAD"

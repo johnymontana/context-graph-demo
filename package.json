@@ -1,0 +1,52 @@
+{
+  "name": "context-graph",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Context graph demo: an eve agent over an embedded Relate graph (precomputed Neo4j GDS) in a Vercel Sandbox",
+  "imports": {
+    "#*": "./agent/*"
+  },
+  "scripts": {
+    "dev": "eve dev",
+    "dev:all": "vercel dev --local",
+    "dev:web": "cd apps/web && EVE_DEV_URL=${EVE_DEV_URL:-http://127.0.0.1:2000} node ../../node_modules/next/dist/bin/next dev",
+    "build": "eve build",
+    "build:web": "cd apps/web && node ../../node_modules/next/dist/bin/next build",
+    "eval": "eve eval",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
+    "verify:snapshot": "node scripts/verify-snapshot.ts",
+    "chat": "node scripts/chat.ts"
+  },
+  "dependencies": {
+    "@chakra-ui/react": "^3.38.0",
+    "@emotion/react": "^11.14.0",
+    "@neo4j-nvl/base": "^1.2.2",
+    "@neo4j-nvl/react": "^1.2.2",
+    "@relate/relate-wasm": "1.5.0",
+    "@vercel/analytics": "^1.6.1",
+    "ai": "^7.1.1",
+    "botid": "^1.5.0",
+    "eve": "1.9.0",
+    "next": "^16.5.0",
+    "next-themes": "^0.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-icons": "^5.5.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "yaml": "^2.8.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5.9",
+    "vitest": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

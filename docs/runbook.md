@@ -1,0 +1,124 @@
+# Runbook: context-graph on Relate + eve
+
+The demo runs as one Vercel project with two services:
+
+- **web** (`apps/web`): a Next.js app. It holds the chat UI, the graph panel, the decision trace and the
+  schema drawer. Its explorer API (`/api/graph/*`, `/api/decisions/*`) runs the agent's Cypher against
+  an in-process Relate (WASM) copy of the snapshot.
+- **agent** (`agent/`): an eve agent at `/eve/v1/*`. Each conversation gets a Vercel Sandbox, and the
+  sandbox serves the snapshot with `relate serve`:
+  - port 7401 is the writer, used by the tools;
+  - port 7402 is read-only, used for model-written Cypher.
+
+Neo4j is used only at build time, to generate the data and run GDS. The only runtime credential is
+`OPENAI_API_KEY`.
+
+```
+make graph ─► Neo4j + GDS ─► relate pull ─► finalize ─► agent/sandbox/workspace/graph  (sandbox snapshot)
+                                                     └► apps/web/data/graph/*.jsonl      (explorer copy)
+```
+
+## Local development
+
+| Command | What runs |
+| --- | --- |
+| `npm run dev` | The agent alone, in the eve terminal UI (Docker sandbox) |
+| `npm run dev:all` | Web and agent behind the Vercel router (`vercel dev --local`) |
+| `npm run dev` + `npm run dev:web` | The agent on :2000, plus Next dev proxying `/eve/*` to it (`EVE_DEV_URL`) |
+| `npm run chat -- --base http://127.0.0.1:2000 "question"` | A scripted conversation that prints tool calls, timings and token use. Add `--approve` or `--deny` to answer approvals |
+
+Put `OPENAI_API_KEY` in `.env` (see `.env.example`). Docker must be running for the local sandbox.
+
+## Checks
+
+| Command | Covers | Needs |
+| --- | --- | --- |
+| `npm run typecheck` | Agent, evals, tests, web | — |
+| `npm test` | Every tool, against local Relate servers on the committed snapshot (hash embeddings) | `relate` CLI |
+| `npm run verify:snapshot` | The store matches `manifest.json`'s checksum | — |
+| `make parity NEO4J_PASSWORD=…` | Data parity, plus each tool query giving the same result on Neo4j and Relate | Neo4j with the pipeline data loaded |
+| `npm run eval` | The eve evals: real model, real sandbox, about 9 sessions, under $1 | `OPENAI_API_KEY`, Docker |
+
+CI (`.github/workflows/ci.yml`) runs typecheck, tool tests, the snapshot check, `eve build` and the
+web build on every PR. Evals run on demand (`evals.yml`).
+
+## Rebuilding the graph
+
+```bash
+make graph NEO4J_PASSWORD=pipelinepassword   # docker compose up, then generate → embed → gds → export → finalize → parity
+```
+
+- Inputs are deterministic: `DATA_SEED`, `DATA_ANCHOR_DATE`, and GDS with `concurrency=1` and seed 42.
+  Rerunning an unchanged pipeline gives the same data and features.
+- Embeddings are cached in `pipeline/.cache/embeddings.jsonl`, keyed by model and text. Only new text
+  costs API calls. `EMBED_MODE=hash` skips the API entirely.
+- `finalize` writes the sandbox snapshot, `ontology.yaml`, `manifest.json`,
+  `agent/lib/snapshot.generated.ts` and the explorer JSONL. Commit all of them together.
+  `verify:snapshot` catches a partial commit.
+- The nightly workflow (`graph-nightly.yml`) runs the same pipeline against a Neo4j service container.
+  It opens a PR only when the snapshot changes. It needs the `OPENAI_API_KEY` repository secret;
+  without it, embeddings fall back to hash mode.
+
+## Deploying
+
+```bash
+eve link     # once: link the Vercel project
+eve deploy   # builds the agent (and its sandbox template) and the web service from vercel.ts
+```
+
+Set these in the Vercel project. Only the first is required:
+
+- `OPENAI_API_KEY` (required);
+- optional `OPENAI_MODEL`;
+- optional `SESSION_COST_CAP_USD`;
+- optional price overrides (`OPENAI_*_USD_PER_M`);
+- optional write-back settings.
+
+### Abuse and cost controls
+
+The demo is public, so it relies on layered controls:
+
+1. **BotID**:
+   - `apps/web/instrumentation-client.ts` attaches the challenge to `POST /eve/v1/sessions*`.
+   - `agent/channels/eve.ts` rejects POSTs that fail `checkBotId()`.
+   - `EVE_PUBLIC=false` closes the agent to browsers entirely.
+2. **Per-session budget**:
+   - `limits.sessionUsage` in `agent/agent.ts` ends a conversation once its estimated cost passes
+     `SESSION_COST_CAP_USD` (default $0.50), or after 60k output tokens.
+   - Cost is estimated from token counts (`agent/lib/cost.ts`), because `costUsd` is only reported
+     through AI Gateway. Keep the price env vars in line with the model.
+3. **Firewall rate limit**: add one in the Vercel dashboard (Firewall → Rules), for example:
+   - **If** request path starts with `/eve/v1/sessions` **and** method is `POST`;
+   - **then** rate limit 20 requests per 10 minutes per IP, then deny for 10 minutes;
+   - add a looser rule for `/api/` (for example 300 per minute per IP) for the explorer.
+4. **OpenAI project limits**: give the key its own OpenAI project with a monthly budget and a hard
+   limit. That is the backstop if everything else fails.
+5. **Sandbox**:
+   - The network policy is deny-all once Relate is installed.
+   - Each session gets its own copy of the snapshot, so writes never leave the session.
+   - Idle sandboxes stop after 5 minutes.
+
+### Write-back
+
+This is optional and off by default. To enable it, set:
+
+- `WRITEBACK_ENABLED=true`;
+- `NEO4J_QUERY_URL`, the Query API v2 URL of a moderated Neo4j;
+- `NEO4J_USERNAME` and `NEO4J_PASSWORD`.
+
+The `push_decision_upstream` tool then appears. It needs approval for each call and pushes only
+decisions the agent recorded (`source: 'agent'`). Credentials stay in the agent runtime and never
+enter the sandbox.
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+| --- | --- |
+| `MODEL_CALL_FAILED … model does not exist` | The key can't use the model. Set `OPENAI_MODEL` to one it lists (`/v1/models`) |
+| First tool call of a conversation takes 3–6 s | Sandbox cold start: it was created or resumed and Relate warmed up. Later calls take 0.2–1.5 s |
+| `Relate is unavailable (rq exit …)` | The server in the sandbox didn't start. Check that `prepare` installed the pinned build (`eve build` logs `Relate v1.5.0 :: {"decisions":600}`) |
+| Read-only open fails: "ambiguous legacy storage role" | The store lost its `.relate.lock` role markers. Copy it with `finalize.py`, which drops only `.relate.writer` |
+| Explorer API 500s on first request | `relate_bg.wasm` or `apps/web/data/**` wasn't traced into the function. See `outputFileTracingIncludes` in `apps/web/next.config.ts` |
+| Parity test fails on ordering | Relate and Neo4j order `collect()` differently. Order before collecting (see `agent/lib/queries.ts`) |
+| `graphdatascience` attribute errors | The pipeline pins `graphdatascience<2`, because 2.x moved the `gds.v2` API |
+| Conversation ends with a budget message | `SESSION_COST_CAP_USD` was reached, which is working as intended. Start a new conversation |

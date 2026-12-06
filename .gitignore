@@ -43,3 +43,17 @@ htmlcov/
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# Graph snapshot (pipeline output). The WAL segment and the .relate.lock role markers must ship
+# with the store: without them Relate can't open it read-only.
+!agent/sandbox/workspace/graph/wal/*.log
+agent/sandbox/workspace/graph/**/.relate.writer
+pipeline/.cache/
+.eve/
+.vercel/
+
+# Web app (apps/web) and eval artifacts
+apps/web/.next/
+*.tsbuildinfo
+evals-junit.xml
+.output/
