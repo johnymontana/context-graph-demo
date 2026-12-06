@@ -90,7 +90,8 @@ export async function runUntrusted(
       relate.queries.pop();
       res = await relate.untrusted(cypher, parameters);
     }
-    const rows = res.rows.slice(0, ROW_CAP);
+    const order = capped ? returnColumns(cypher) : null;
+    const rows = res.rows.slice(0, ROW_CAP).map((r) => reorder(r, order));
     return {
       status: "ok",
       rows,
@@ -108,4 +109,38 @@ export async function runUntrusted(
           : "Fix the syntax or names (see get_schema) and retry once.";
     return { status: "error", code: String(e?.code ?? "error"), message: msg.slice(0, 800), hint };
   }
+}
+
+/**
+ * The column names of the statement's last RETURN, in order, or null if any item isn't a plain variable
+ * or aliased. The row-cap wrapper's RETURN * lists columns alphabetically; this restores the query's order.
+ */
+export function returnColumns(cypher: string): string[] | null {
+  const code = cypher.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, "''").replace(/\/\/.*$/gm, " ");
+  const at = [...code.matchAll(/\bRETURN\b/gi)].pop();
+  if (!at) return null;
+  let tail = code.slice(at.index! + at[0].length);
+  const stop = tail.search(/\b(ORDER\s+BY|SKIP|LIMIT|UNION)\b/i);
+  if (stop >= 0) tail = tail.slice(0, stop);
+  tail = tail.replace(/^\s*DISTINCT\b/i, "");
+  const items: string[] = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < tail.length; i++) {
+    const c = tail[i];
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (c === "," && depth === 0) { items.push(tail.slice(start, i)); start = i + 1; }
+  }
+  items.push(tail.slice(start));
+  const names = items.map((item) => {
+    const t = item.trim();
+    return /\bAS\s+`?(\w+)`?$/i.exec(t)?.[1] ?? /^`?(\w+)`?$/.exec(t)?.[1] ?? null;
+  });
+  return names.every((n): n is string => !!n) ? names : null;
+}
+
+function reorder(row: Record<string, unknown>, order: string[] | null): Record<string, unknown> {
+  const keys = Object.keys(row);
+  if (!order || order.length !== keys.length || !order.every((k) => k in row)) return row;
+  return Object.fromEntries(order.map((k) => [k, row[k]]));
 }

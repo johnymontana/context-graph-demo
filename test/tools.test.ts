@@ -220,6 +220,12 @@ describe("execute_cypher (safe text-to-Cypher)", () => {
     expect(out.result.rows.length).toBe(6);
   });
 
+  it("keeps the query's column order through the row-cap wrapper", async () => {
+    const out = await call(executeCypher, { cypher: "MATCH (d:Decision) RETURN count(*) AS n, d.category AS c ORDER BY c LIMIT 2" });
+    expect(out.result.status).toBe("ok");
+    expect(Object.keys(out.result.rows[0])).toEqual(["n", "c"]);
+  });
+
   it("rejects writes before they reach the server", async () => {
     const out = await call(executeCypher, { cypher: "MATCH (n) DETACH DELETE n" });
     expect(out.result.status).toBe("rejected");

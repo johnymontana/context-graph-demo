@@ -41,6 +41,7 @@ QUERIES_TS = ROOT / "agent" / "lib" / "queries.ts"
 SKIP = {
     "ENSURE_SESSION", "CREATE_DECISION", "LINK_SUBJECTS", "LINK_CITED", "LINK_POLICIES", "RECORD_TOOL_CALLS",
     "APPLY_STRUCTURE", "UPSTREAM_MERGE_DECISION", "UPSTREAM_MERGE_RELS", "PUSH_SUBGRAPH",
+    "ONTOLOGY_GET",  # db.ontology.* is Relate-only (needs the ontology preview)
 }
 # Relate-only syntax (SEARCH ... COMBINE ... USING WRRF): Neo4j can't run these, so they are only
 # smoke-tested against Relate (test_relate_only_queries).
