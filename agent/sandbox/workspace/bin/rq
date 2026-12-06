@@ -8,10 +8,16 @@
 # only one sandbox.run() and no file write.
 #
 #   7401 -> writer      (relate serve, the only process that writes the store)
-#   7402 -> read-only   (relate serve --read-only=live, for model-written Cypher)
+#   7402 -> read-only   (relate serve --read-only=live, for model-written Cypher;
+#                        responses capped at 8 MB and 30 s, see below)
+#
+# RQ_TX=1 runs the statements in one managed transaction (POST .../query/v2/tx):
+# all of them commit together, or, at the first failing statement, none do.
 #
 # Output: "#rq started=<0|1> start_ms=<n>" then, per statement,
 # "#rs status=<http> query_ms=<n>" followed by the raw Query API JSON response.
+# A response over the read-only cap or past its deadline is reported as that
+# statement's error (ResultTooLarge / QueryTimeout), not as an rq failure.
 set -euo pipefail
 
 PORT="$1"
@@ -20,8 +26,15 @@ DB="$WS/graph"
 STATE="$WS/.relate"
 mkdir -p "$STATE"
 
+# One password for both servers. Two rq processes can start at once (sandbox warm-up starts both
+# ports), so generate it under a lock and move it into place whole.
 if [ ! -s "$STATE/pw" ]; then
-  (umask 077 && head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$STATE/pw")
+  exec 8>"$STATE/pw.lock"
+  flock 8
+  if [ ! -s "$STATE/pw" ]; then
+    (umask 077 && head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$STATE/pw.$$" && mv "$STATE/pw.$$" "$STATE/pw")
+  fi
+  flock -u 8
 fi
 PW="$(cat "$STATE/pw")"
 
@@ -38,7 +51,9 @@ if ! up; then
     case "$PORT" in
       # hybrid-search: SEARCH ... COMBINE (precedents); ontology: db.ontology.get() (get_schema)
       7401) mode=(--preview hybrid-search,ontology) ;;
-      7402) mode=(--read-only=live --preview hybrid-search,ontology) ;;
+      # Model-written Cypher: shorter statement budget, bounded traversals and per-value memory.
+      7402) mode=(--read-only=live --preview hybrid-search,ontology --query-timeout-secs 20 --query-timeout-max-secs 20
+                  --max-traversal-depth 20 --expression-memory-limit 64mb) ;;
       *) echo "rq: unknown port $PORT" >&2; exit 2 ;;
     esac
     setsid nohup relate serve --http "$PORT" --auth "relate:$PW" "${mode[@]}" \
@@ -57,15 +72,53 @@ fi
 echo "#rq started=$started start_ms=$start_ms"
 [ -n "${RQ_PAYLOAD:-}" ] || exit 0
 
+# The read-only server answers model-written Cypher: cap what curl will accept and how long it waits,
+# so a huge result can't fill the sandbox or outlive the tool call.
+limits=(-m 120)
+[ "$PORT" = 7402 ] && limits=(--max-filesize 8M -m 30)
+
+url="http://127.0.0.1:$PORT/db/neo4j/query/v2"
+tx=""
+failed=0
 body="$STATE/resp-$$.json"
 trap 'rm -f "$body"' EXIT
 while IFS= read -r line; do
   [ -n "$line" ] || continue
+  target="$url"
+  [ -z "${RQ_TX:-}" ] || target="$url/tx${tx:+/$tx}"
   t1=$(now_ms)
-  status=$(printf '%s' "$line" | curl -s -o "$body" -w '%{http_code}' -u "relate:$PW" \
+  set +e
+  status=$(printf '%s' "$line" | curl -s "${limits[@]}" -o "$body" -w '%{http_code}' -u "relate:$PW" \
     -H 'Content-Type: application/json' -H 'Accept: application/json' \
-    --data-binary @- "http://127.0.0.1:$PORT/db/neo4j/query/v2")
+    --data-binary @- "$target")
+  rc=$?
+  set -e
+  case "$rc" in
+    0) ;;
+    63) status=413
+        echo '{"errors":[{"code":"ResultTooLarge","message":"The result is larger than 8 MB, so it was not returned. Return fewer or smaller columns (no *_embedding properties), aggregate, or LIMIT the rows."}]}' >"$body" ;;
+    28) status=408
+        echo '{"errors":[{"code":"QueryTimeout","message":"No complete response within 30 s, so the query was abandoned. Narrow the MATCH, bound variable-length paths, or LIMIT earlier."}]}' >"$body" ;;
+    *) echo "rq: request to port $PORT failed (curl exit $rc)" >&2; exit "$rc" ;;
+  esac
   echo "#rs status=$status query_ms=$(( $(now_ms) - t1 ))"
   cat "$body"
   echo
+  if [ -n "${RQ_TX:-}" ]; then
+    if [ "$status" -ge 400 ]; then failed=1; break; fi
+    if [ -z "$tx" ]; then
+      tx=$(sed -n 's/.*"transaction":{"id":"\([^"]*\)".*/\1/p' "$body")
+      [ -n "$tx" ] || { echo "rq: no transaction id in the response from port $PORT" >&2; exit 4; }
+    fi
+  fi
 done <<<"$RQ_PAYLOAD"
+
+if [ -n "$tx" ]; then
+  if [ "$failed" = 1 ]; then
+    curl -s -m 10 -o /dev/null -X DELETE -u "relate:$PW" "$url/tx/$tx" || true
+  else
+    status=$(curl -s -m 30 -o "$body" -w '%{http_code}' -X POST -u "relate:$PW" \
+      -H 'Content-Type: application/json' -H 'Accept: application/json' "$url/tx/$tx/commit")
+    [ "$status" -lt 300 ] || { echo "rq: commit failed (HTTP $status): $(head -c 400 "$body")" >&2; exit 4; }
+  fi
+fi

@@ -62,7 +62,12 @@ export default defineWorkflowTool({
       type Outcome = { category: string; status: string; finding?: Finding; error?: string };
       const out: Outcome = r.status === "completed" && r.data
         ? { category, status: "completed", finding: r.data as Finding }
-        : { category, status: r.status === "completed" ? "failed" : r.status, error: r.error?.message ?? r.reply ?? "no structured result" };
+        : {
+            category,
+            status: r.status === "completed" ? "failed" : r.status,
+            // A researcher's session ends at its own cost cap (subagents/precedent_researcher/hooks/cost-cap.ts).
+            error: r.error?.message ?? (r.status === "cancelled" ? "stopped (cost cap reached or cancelled)" : r.reply ?? "no structured result"),
+          };
       return out;
     });
     const results = await Promise.all(runs);

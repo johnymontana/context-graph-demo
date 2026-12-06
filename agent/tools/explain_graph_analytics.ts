@@ -34,6 +34,7 @@ export default defineTool({
     ]);
     const b = build.rows[0] ?? {};
     return {
+      queries: relate.queries,
       result: {
         computed_at: b.gds_run_at,
         neo4j_version: b.neo4j_version,

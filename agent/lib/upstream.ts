@@ -5,8 +5,11 @@
 import * as Q from "./queries";
 import type { Relate } from "./relate";
 
+/** Write-back needs WRITEBACK_ENABLED=true, a Neo4j target, and a gated deployment (EVE_PUBLIC=false):
+ * on the public demo any anonymous visitor could approve the push. */
 export const writebackEnabled = () =>
-  process.env.WRITEBACK_ENABLED === "true" && !!process.env.NEO4J_QUERY_URL && !!process.env.NEO4J_PASSWORD;
+  process.env.WRITEBACK_ENABLED === "true" && process.env.EVE_PUBLIC === "false" &&
+  !!process.env.NEO4J_QUERY_URL && !!process.env.NEO4J_PASSWORD;
 
 async function neo4j(statement: string, parameters: Record<string, unknown>) {
   const auth = Buffer.from(`${process.env.NEO4J_USERNAME ?? "neo4j"}:${process.env.NEO4J_PASSWORD}`).toString("base64");
@@ -24,6 +27,7 @@ const JSONABLE = (v: unknown): unknown =>
   Array.isArray(v) || v === null || ["string", "number", "boolean"].includes(typeof v) ? v : String(v);
 
 export async function pushDecision(relate: Relate, id: string) {
+  if (!writebackEnabled()) throw new Error("Write-back is off on this deployment.");
   const rows = await relate.read(Q.PUSH_SUBGRAPH, { id });
   if (!rows.length) throw new Error(`No decision ${id} in this session's graph`);
   const decision = Object.fromEntries(

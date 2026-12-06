@@ -26,14 +26,30 @@ export function decisionIdFor(callId: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
+/** Approximate structure from the neighbours the GDS projection would give this decision. Safe to
+ * repeat: it SETs the vector and community and MERGEs the similarity edges. */
+async function applyStructure(relate: Relate, id: string): Promise<Record<string, unknown>> {
+  const neighbours = await relate.read(Q.STRUCTURAL_NEIGHBOURS, { id });
+  const vector = approximateFastRP(neighbours.map((n) => n.embedding as number[]));
+  if (!vector) return { approximate: true, neighbours: neighbours.length, embedding: false };
+  const nearest = await relate.read(Q.NEAREST_BY_STRUCTURE, { k: 11, embedding: vector, id });
+  const community_id = majorityCommunity(nearest.map((n) => ({ community_id: n.community_id, score: Number(n.score) })));
+  const similar = nearest.filter((n) => Number(n.score) >= 0.6).slice(0, 10).map((n) => ({ id: n.id, score: n.score }));
+  await relate.write(Q.APPLY_STRUCTURE, { id, embedding: vector, community_id, similar });
+  return { approximate: true, neighbours: neighbours.length, embedding: true, community_id, similar: similar.length };
+}
+
 export async function recordDecision(
   relate: Relate,
   input: RecordInput,
   ctx: { sessionId: string; callId: string; retrievals: Retrieval[]; signal?: AbortSignal },
 ) {
   const id = decisionIdFor(ctx.callId);
+  // The decision and its evidence are written in one transaction (below), so an existing decision is
+  // a complete one. Structure is derived afterwards and is idempotent: a replay redoes it, in case the
+  // earlier run stopped between the two steps.
   const existing = await relate.read(Q.DECISION_EXISTS, { id });
-  if (existing.length) return { decision_id: id, status: "already_recorded" as const };
+  if (existing.length) return { decision_id: id, status: "already_recorded" as const, structure: await applyStructure(relate, id) };
 
   const embedding = await embed(input.reasoning, ctx.signal).catch(() => null);
   const subjects = [input.customer_id, input.account_id, input.transaction_id].filter(Boolean) as string[];
@@ -62,20 +78,9 @@ export async function recordDecision(
       statement: Q.RECORD_TOOL_CALLS,
       parameters: { id, session_id: ctx.sessionId, calls: ctx.retrievals.map(({ decision_ids: _, ...c }) => c) },
     },
-  ]);
+  ], { transaction: true });
 
-  // Approximate structure from the neighbours the GDS projection would give this decision.
-  const neighbours = await relate.read(Q.STRUCTURAL_NEIGHBOURS, { id });
-  const vector = approximateFastRP(neighbours.map((n) => n.embedding as number[]));
-  let structure: Record<string, unknown> = { approximate: true, neighbours: neighbours.length, embedding: false };
-  if (vector) {
-    const nearest = await relate.read(Q.NEAREST_BY_STRUCTURE, { k: 11, embedding: vector, id });
-    const community_id = majorityCommunity(nearest.map((n) => ({ community_id: n.community_id, score: Number(n.score) })));
-    const similar = nearest.filter((n) => Number(n.score) >= 0.6).slice(0, 10).map((n) => ({ id: n.id, score: n.score }));
-    await relate.write(Q.APPLY_STRUCTURE, { id, embedding: vector, community_id, similar });
-    structure = { approximate: true, neighbours: neighbours.length, embedding: true, community_id, similar: similar.length };
-  }
-
+  const structure = await applyStructure(relate, id);
   const count = (r: { rows: Record<string, unknown>[] }) => Number(r.rows[0]?.linked ?? 0);
   return {
     decision_id: id,

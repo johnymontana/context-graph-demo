@@ -3,9 +3,13 @@ import { approximateFastRP, majorityCommunity, rebounded } from "../agent/lib/in
 import { fuzzyQuery } from "../agent/lib/lucene";
 import { rrf } from "../agent/lib/precedents";
 import { parseRq } from "../agent/lib/relate";
-import { graphFrom, slimProperties } from "../agent/lib/graph";
+import { graphFrom, slimProperties, slimRows } from "../agent/lib/graph";
 import { decisionIdFor } from "../agent/lib/record";
-import { estimateCostUsd } from "../agent/lib/cost";
+import { estimateCostUsd, overResearcherCap, overSessionCap, researcherCapUsd, sessionCapUsd } from "../agent/lib/cost";
+import { codeOnly, runUntrusted, withRowCap } from "../agent/lib/cypher";
+import { emptySessionView, foldEvents, usage } from "eve/events";
+import costCap from "../agent/hooks/cost-cap";
+import researcherCap from "../agent/subagents/precedent_researcher/hooks/cost-cap";
 
 describe("rrf", () => {
   it("rewards agreement across lists", () => {
@@ -69,5 +73,106 @@ describe("helpers", () => {
   it("cost estimate uses tokens when costUsd is absent", () => {
     expect(estimateCostUsd({ inputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 0 })).toBeCloseTo(1.25);
     expect(estimateCostUsd({ inputTokens: 1, cacheReadTokens: 0, outputTokens: 1, costUsd: 0.3 })).toBe(0.3);
+  });
+  it("slimRows drops embeddings everywhere but keeps node shape", () => {
+    const rows = slimRows([
+      { d: { elementId: "n1", labels: ["Decision"], properties: { id: "x", reasoning_embedding: [1, 2] } } },
+      { m: { id: "y", fast_rp_embedding: [1] }, v: Array.from({ length: 128 }, () => 0.5), small: [1, 2] },
+    ]) as any[];
+    expect(rows[0].d).toEqual({ elementId: "n1", labels: ["Decision"], properties: { id: "x" } });
+    expect(rows[1]).toEqual({ m: { id: "y" }, v: "[vector: 128 floats]", small: [1, 2] });
+  });
+});
+
+// ---------- cost cap (agent.ts limits + hooks/cost-cap.ts) ----------
+
+const at = new Date().toISOString();
+/** A session view whose usage is the given model runs; `delegated` ones are a subagent's (owner callId). */
+function viewWith(runs: { input: number; output: number; delegated?: boolean }[]) {
+  const events = [{ type: "session.started", data: {} }, ...runs.map((r) => ({
+    type: "usage.recorded",
+    data: {
+      kind: "model",
+      ...(r.delegated ? { owner: { callId: "call-research" } } : {}),
+      usage: { inputTokens: r.input, outputTokens: r.output, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    },
+  }))].map((e, i) => ({ ...e, meta: { position: { line: i + 1, index: 0 }, at, endOfLine: true } }));
+  return foldEvents(emptySessionView(), events as any);
+}
+
+function runHook(handler: any, event: unknown, view: unknown) {
+  const ended: string[] = [];
+  handler(event, { view, end: (reason: string) => ended.push(reason), cancel: () => undefined });
+  return ended;
+}
+
+describe("cost cap", () => {
+  it("trips at the session cap on total usage, including a subagent's", () => {
+    expect(overSessionCap({ inputTokens: 100_000, cacheReadTokens: 0, outputTokens: 1_000 })).toBe(false); // ~$0.135
+    expect(overSessionCap({ inputTokens: 400_000, cacheReadTokens: 0, outputTokens: 1_000 })).toBe(true); // ~$0.51
+    expect(overSessionCap({ inputTokens: 0, cacheReadTokens: 0, outputTokens: 60_000 })).toBe(true);
+    expect(researcherCapUsd()).toBeCloseTo(sessionCapUsd() / 4);
+    expect(overResearcherCap({ inputTokens: 100_000, cacheReadTokens: 0, outputTokens: 1_000 })).toBe(true);
+  });
+
+  it("ends the session before a model call once total usage is over the cap (accepting the budget prompt can't buy more)", () => {
+    const handler = (costCap.events as any)["model.requested"];
+    const event = { type: "model.requested", data: { owner: { turnId: "t1" }, runId: "r2" } };
+    expect(runHook(handler, event, viewWith([{ input: 100_000, output: 1_000 }]))).toEqual([]);
+    // The parent's own runs are under the cap; the delegated researcher's usage pushes the total over.
+    const over = viewWith([{ input: 100_000, output: 1_000 }, { input: 300_000, output: 5_000, delegated: true }]);
+    expect(usage(over).total.inputTokens).toBe(400_000);
+    expect(runHook(handler, event, over)).toHaveLength(1);
+  });
+
+  it("a researcher ends instead of passing a budget prompt up to the parent", () => {
+    const opened = (researcherCap.events as any)["interaction.opened"];
+    const budget = { type: "interaction.opened", data: { interactionId: "i1", subject: {}, request: { kind: "budget", prompt: "" } } };
+    const approval = { type: "interaction.opened", data: { interactionId: "i2", subject: {}, request: { kind: "approval", prompt: "" } } };
+    expect(runHook(opened, budget, viewWith([]))).toHaveLength(1);
+    expect(runHook(opened, approval, viewWith([]))).toEqual([]);
+    const requested = (researcherCap.events as any)["model.requested"];
+    expect(runHook(requested, {}, viewWith([{ input: 150_000, output: 1_000 }]))).toHaveLength(1);
+    expect(runHook(requested, {}, viewWith([{ input: 10_000, output: 500 }]))).toEqual([]);
+  });
+});
+
+// ---------- custom Cypher: keyword pre-filter and server-side row cap ----------
+
+const neverCalled = { queries: [], untrusted: async () => { throw new Error("must not reach the server"); } } as any;
+
+describe("custom Cypher pre-filter", () => {
+  it("treats a comment as a word break, so writes can't hide behind one", async () => {
+    for (const q of ["MATCH (n) DETACH/**/DELETE n", "MATCH (n) DETACH/* x */DELETE n", "MATCH (n)//\nSET n.x = 1"]) {
+      expect((await runUntrusted(neverCalled, q, {})).status).toBe("rejected");
+    }
+  });
+
+  it("reads strings before comments: // inside a string, quotes inside a comment", () => {
+    expect(codeOnly("MATCH (p) WHERE p.url = 'http://x' DETACH DELETE p")).toMatch(/DETACH DELETE p$/);
+    expect(codeOnly("RETURN 1 // it's fine\nDELETE")).toMatch(/\nDELETE$/);
+    expect(codeOnly('RETURN "a/*b" AS x /* \'q */ , 2')).toBe(`RETURN "____" AS x ${" ".repeat(8)} , 2`);
+    expect(codeOnly("RETURN 'SET' AS s")).not.toMatch(/SET/);
+  });
+
+  it("keeps offsets, so positions in the code map back to the statement", () => {
+    const q = "MATCH (n) // note\nWHERE n.name = 'a;b' RETURN n; /* end */";
+    expect(codeOnly(q)).toHaveLength(q.length);
+  });
+});
+
+describe("withRowCap", () => {
+  it("wraps reads in a LIMITed subquery, keeping CYPHER options outside", () => {
+    expect(withRowCap("MATCH (n) RETURN n")).toBe("CALL () {\nMATCH (n) RETURN n\n} RETURN * LIMIT 51");
+    expect(withRowCap("CYPHER 25 MATCH (n) RETURN n;")).toBe("CYPHER 25 CALL () {\nMATCH (n) RETURN n\n} RETURN * LIMIT 51");
+    expect(withRowCap("MATCH (n) RETURN n // trailing")).toMatch(/\/\/ trailing\n\} RETURN \* LIMIT 51$/);
+    expect(withRowCap("CALL db.index.fulltext.queryNodes('x', 'y') YIELD node RETURN node.id AS id")).toMatch(/^CALL \(\) \{/);
+  });
+
+  it("leaves statements that can't run in a subquery as written", () => {
+    expect(withRowCap("SHOW INDEXES")).toBeNull();
+    expect(withRowCap("CALL db.labels()")).toBeNull();
+    expect(withRowCap("CALL db.labels() YIELD label")).toBeNull();
+    expect(withRowCap("USE neo4j MATCH (n) RETURN n")).toBeNull();
   });
 });

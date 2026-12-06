@@ -28,6 +28,7 @@ export default defineTool({
     if (!customer) throw new Error(`No customer with id ${id}`);
     setSubject({ kind: "customer", id, name: String(customer.name ?? "") });
     return {
+      queries: relate.queries,
       result: { customer, decisions: decisions.rows.map((r) => r.decision), count: decisions.rows.length },
       graph: graphFrom(graph.rows),
     };

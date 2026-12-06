@@ -22,6 +22,7 @@ export default defineTool({
     ]);
     noteRetrieval(ctx.callId, "find_similar_decisions", { decision_id }, similar.rows.map((r) => String(r.id)));
     return {
+      queries: relate.queries,
       result: {
         similar_decisions: similar.rows,
         note: similar.rows.length ? undefined : "No structural neighbours above the KNN cutoff (0.6); the decision may be isolated in the decision graph.",

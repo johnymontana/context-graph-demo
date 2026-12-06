@@ -2,9 +2,10 @@ import { type AuthFn, localDev, vercelOidc } from "eve/channels/auth";
 import { eveChannel } from "eve/channels/eve";
 
 // Public demo: anyone may chat, but message submissions must pass Vercel BotID (the browser side
-// is initBotId in apps/web/instrumentation-client.ts). Other abuse controls: firewall rate limits
-// (vercel.ts), the per-session cost cap (agent.ts), and every session gets its own sandboxed copy
-// of the graph, so visitors can't see or change each other's data.
+// is initBotId in apps/web/instrumentation-client.ts). Other abuse controls: a firewall rate-limit
+// rule (configured in the Vercel dashboard, not in code), the per-session cost cap (agent.ts and
+// hooks/cost-cap.ts), and every session gets its own sandboxed copy of the graph, so visitors can't
+// see or change each other's data.
 //
 // EVE_PUBLIC=false turns the demo into a gated deployment: only Vercel OIDC (your servers, the eve
 // TUI) and local development are accepted; put your app's session auth in front of them.

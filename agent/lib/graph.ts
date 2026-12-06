@@ -43,6 +43,25 @@ export function slimProperties(props: Record<string, unknown> = {}, maxString = 
   return out;
 }
 
+/** Query rows as they leave a tool for the UI: nodes and relationships keep their shape with slimmed
+ * properties, and embeddings are dropped everywhere (bare vectors are collapsed to a note). */
+export function slimRows(value: unknown, depth = 0): unknown {
+  if (depth > 8) return "…";
+  if (Array.isArray(value)) {
+    if (value.length > 24 && value.every((x) => typeof x === "number")) return `[vector: ${value.length} floats]`;
+    return value.map((v) => slimRows(v, depth + 1));
+  }
+  if (isNode(value) || isRel(value)) return { ...value, properties: slimProperties(value.properties) };
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([k]) => !k.endsWith("_embedding") && k !== "embedding")
+        .map(([k, v]) => [k, slimRows(v, depth + 1)]),
+    );
+  }
+  return value;
+}
+
 export class GraphBuilder {
   private nodes = new Map<string, GraphNode>();
   private rels = new Map<string, GraphRelationship>();
