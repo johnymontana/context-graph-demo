@@ -11,10 +11,14 @@ dependencies = [
     "faker>=33.0.0",
     "freezegun>=1.5.0",
     "pyyaml>=6.0",
+    "jsonschema>=4.23",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8.0.0", "ruff>=0.8.0"]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.8.0",
+]
 
 [tool.uv]
 package = false

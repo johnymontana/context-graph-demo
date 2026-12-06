@@ -17,6 +17,7 @@ const EXAMPLES = [
   { label: "Money cycles", q: "MATCH p = TRAIL (a:Account)(()<-[:FROM_ACCOUNT]-(:Transaction)-[:TO_ACCOUNT]->()){2,4}(a)\nRETURN [n IN nodes(p) WHERE n:Account | n.account_number] AS ring, length(p) AS hops\nLIMIT 10" },
   { label: "Path to a frozen account", q: "MATCH (p:Person {name: 'Jessica Norris'})\nMATCH path = ANY SHORTEST (p)-[:OWNS|FROM_ACCOUNT|TO_ACCOUNT]-{1,10}(f:Account {status: 'frozen'})\nRETURN path ORDER BY length(path) LIMIT 3" },
   { label: "Most influential decisions", q: "MATCH (d:Decision)\nRETURN d.decision_type AS type, d.category AS category, round(d.pagerank, 3) AS pagerank\nORDER BY pagerank DESC LIMIT 10" },
+  { label: "Ontology (Neo4j spec)", q: "// The graph's ontology, a Neo4j Ontology Graph Spec 1.1.0 document stored in Relate\nCALL db.ontology.get() YIELD ontology\nRETURN ontology" },
   { label: "Typo (see the fix)", q: "MATCH (c:Custmer)-[:OWNS]->(a:Account)\nRETURN c.nme, a.account_number LIMIT 5" },
 ];
 
@@ -95,7 +96,13 @@ export function CypherConsole({ seed, onShowGraph }: { seed: ConsoleSeed | null;
               <Button size="2xs" variant="outline" ml="auto" onClick={() => onShowGraph(result.graph)}><LuShare2 /> Show in graph</Button>
             )}
           </HStack>
-          {result.rows.length > 0 && (
+          {result.rows.length === 1 && result.columns.length === 1 && typeof result.rows[0][result.columns[0]] === "string" &&
+          String(result.rows[0][result.columns[0]]).length > 160 ? (
+            <Box as="pre" overflow="auto" maxH="360px" p={3} fontSize="2xs" fontFamily="mono" whiteSpace="pre-wrap"
+              borderWidth="1px" borderColor="border.default" borderRadius="md" bg="bg.subtle">
+              {String(result.rows[0][result.columns[0]])}
+            </Box>
+          ) : result.rows.length > 0 && (
             <Box overflow="auto" maxH="260px" borderWidth="1px" borderColor="border.default" borderRadius="md">
               <Table.Root size="sm" stickyHeader>
                 <Table.Header><Table.Row>{result.columns.map((c) => <Table.ColumnHeader key={c} fontSize="2xs">{c}</Table.ColumnHeader>)}</Table.Row></Table.Header>

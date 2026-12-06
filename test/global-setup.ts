@@ -27,7 +27,7 @@ export default async function setup(project: TestProject) {
   cpSync(SNAPSHOT, join(dir, "graph"), { recursive: true });
   const writer = 17401 + Math.floor(Math.random() * 500);
   const ro = writer + 1000;
-  const common = ["--auth", "relate:test", "--preview", "hybrid-search", "--database", join(dir, "graph")];
+  const common = ["--auth", "relate:test", "--preview", "hybrid-search,ontology", "--database", join(dir, "graph")];
   procs.push(spawn("relate", ["serve", "--http", String(writer), ...common], { stdio: "ignore" }));
   await waitUp(`http://127.0.0.1:${writer}/`);
   procs.push(spawn("relate", ["serve", "--read-only=live", "--http", String(ro), ...common], { stdio: "ignore" }));

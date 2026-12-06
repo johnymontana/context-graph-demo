@@ -2,7 +2,8 @@
 // downloads the snapshot copy in /graph/*.jsonl and loads it into a Relate store.
 import init, { RelateDb } from "@relate/relate-wasm";
 
-export const PREVIEW = "hybrid-search";
+// hybrid-search: SEARCH (structural lookalikes); ontology: db.ontology.* (the schema drawer, the console)
+export const PREVIEW = "hybrid-search,ontology";
 const MARKER = "_LoadComplete";
 
 export function execOn(db: RelateDb) {
@@ -23,23 +24,27 @@ export async function storeKey(): Promise<string> {
 
 export const isComplete = (db: RelateDb) => Number(execOn(db)(`MATCH (m:${MARKER}) RETURN count(m) AS n`).rows[0]?.n ?? 0) > 0;
 
-let snapshot: Promise<{ nodes: any[]; rels: any[]; bytes: number }> | undefined;
+let snapshot: Promise<{ nodes: any[]; rels: any[]; ontology: string | null; bytes: number }> | undefined;
 async function fetchSnapshot() {
   const get = async (u: string) => {
     const res = await fetch(u);
     if (!res.ok) throw new Error(`${u}: HTTP ${res.status}`);
     return res.text();
   };
-  const [n, r] = await Promise.all([get("/graph/nodes.jsonl"), get("/graph/rels.jsonl")]);
+  const [n, r, ontology] = await Promise.all([
+    get("/graph/nodes.jsonl"),
+    get("/graph/rels.jsonl"),
+    get("/graph/ontology.json").catch(() => null),
+  ]);
   const lines = (t: string) => t.split("\n").filter(Boolean).map((l) => JSON.parse(l));
-  return { nodes: lines(n), rels: lines(r), bytes: n.length + r.length };
+  return { nodes: lines(n), rels: lines(r), ontology, bytes: n.length + r.length };
 }
 
 /** Loads the snapshot into an empty store; returns the bytes downloaded. */
 export async function loadSnapshot(db: RelateDb, phase: (p: string) => void = () => {}): Promise<number> {
   const exec = execOn(db);
   phase("Downloading the graph snapshot");
-  const { nodes, rels, bytes } = await (snapshot ??= fetchSnapshot());
+  const { nodes, rels, ontology, bytes } = await (snapshot ??= fetchSnapshot());
   phase(`Loading ${nodes.length.toLocaleString("en-US")} nodes into Relate`);
   const created = exec(
     "UNWIND $rows AS row CREATE (n:$(row.labels)) SET n = row.p, n.__eid = row.id RETURN row.id AS eid, id(n) AS nid",
@@ -57,6 +62,15 @@ export async function loadSnapshot(db: RelateDb, phase: (p: string) => void = ()
   if (dims) {
     exec(`CREATE VECTOR INDEX decision_fastrp_idx IF NOT EXISTS FOR (d:Decision) ON (d.fast_rp_embedding)
           OPTIONS {indexConfig: {\`vector.dimensions\`: ${dims}, \`vector.similarity_function\`: 'cosine'}}`);
+  }
+  // The graph's ontology (Neo4j Ontology Graph Spec), stored the same way finalize stores it in the
+  // sandbox snapshot: CALL db.ontology.get() then answers in the browser too.
+  if (ontology) {
+    try {
+      exec("CALL db.ontology.set($o)", { o: ontology });
+    } catch (e) {
+      console.warn("ontology not stored:", e);
+    }
   }
   exec(`CREATE (:${MARKER} {at: $at})`, { at: new Date().toISOString() });
   return bytes;

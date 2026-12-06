@@ -37,7 +37,8 @@ Put `OPENAI_API_KEY` in `.env` (see `.env.example`). Docker must be running for 
 | Command | Covers | Needs |
 | --- | --- | --- |
 | `npm run typecheck` | Agent, evals, tests, web | — |
-| `npm test` | Every tool, against local Relate servers on the committed snapshot (hash embeddings) | `relate` CLI |
+| `npm test` | Every tool, against local Relate servers on the committed snapshot (hash embeddings), plus the ontology review of model-written Cypher | `relate` CLI |
+| `uv run --project pipeline pytest pipeline/tests/test_ontology.py` | The committed ontology is valid against the Ontology Graph Spec, and its copies agree | — |
 | `npm run verify:snapshot` | The store matches `manifest.json`'s checksum | — |
 | `make parity NEO4J_PASSWORD=…` | Data parity, plus each tool query giving the same result on Neo4j and Relate | Neo4j with the pipeline data loaded |
 | `npm run eval` | The eve evals: real model, real sandbox, about 9 sessions, under $1 | `OPENAI_API_KEY`, Docker |
@@ -78,8 +79,22 @@ make graph NEO4J_PASSWORD=pipelinepassword   # docker compose up, then generate 
   - Commit the cache file with the snapshot.
 - Embeddings are cached in `pipeline/.cache/embeddings.jsonl`, keyed by model and text. Only new text
   costs API calls. `EMBED_MODE=hash` skips the API entirely.
-- `finalize` writes the sandbox snapshot, `ontology.yaml`, `manifest.json` and
-  `agent/lib/snapshot.generated.ts`. It also writes the explorer copy to `apps/web/public/graph/`:
+- `finalize` builds the graph's ontology as a [Neo4j Ontology Graph Spec](https://neo4j.com/docs/ontology-graph-spec/)
+  1.1.0 document:
+  - nodes with typed properties, vector dimensions, `one_of` value sets, constraints and indexes;
+  - one relationship entry per (from, type, to) pattern, including the shapes `record_decision` writes;
+  - descriptions from `LABEL_DOCS`, `REL_DOCS` and `PROPERTY_DOCS` (units and ranges from the generator and the data),
+    `aliases` from `ALIASES` and id formats from `PATTERNS`, with counts and notes under `extensions.custom`. `finalize`
+    fails if any id doesn't match its declared pattern; `test_ontology.py` fails if a node or relationship type loses
+    its description or two types share an alias. When the generator adds a label, relationship or property, document
+    it there.
+
+  It validates the document against the vendored JSON Schema (`pipeline/ontology-graph-spec-1.1.0.schema.json`) and
+  stores it in the snapshot with `CALL db.ontology.set()`. The sandbox servers run with `--preview ontology`, so
+  `get_schema` reads it with `CALL db.ontology.get()`. `execute_cypher` reviews model-written Cypher against the bundled copy (`agent/lib/ontology.ts`): it adds the ontology's suggestion to Relate's unknown-name warnings, flags values outside `one_of`, and lets through names the ontology declares but the data doesn't have yet. The browser stores the same document in relate-wasm for the
+  schema drawer and the console.
+- `finalize` also writes the sandbox snapshot, `ontology.json`, `manifest.json` and
+  `agent/lib/snapshot.generated.ts` (the bundled fallback). It writes the explorer copy to `apps/web/public/graph/`:
   `nodes.jsonl`, `rels.jsonl`, `manifest.json` and `ontology.json`. The browser loads these into Relate
   (WASM). Embeddings are dropped from the explorer copy except `Decision.fast_rp_embedding` (rounded to
   5 decimals), which powers similarity search in the browser. Commit all of these together.

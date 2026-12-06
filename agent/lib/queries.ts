@@ -275,6 +275,9 @@ MATCH (b:GraphBuild)
 RETURN b.gds_run_at AS gds_run_at, b.gds_version AS gds_version, b.neo4j_version AS neo4j_version,
        b.settings_json AS settings_json, b.results_json AS results_json`;
 
+/** The stored Neo4j Ontology Graph Spec document (finalize stores it with db.ontology.set). */
+export const ONTOLOGY_GET = `CALL db.ontology.get('json') YIELD ontology RETURN ontology`;
+
 export const LABEL_COUNTS = `
 MATCH (n) UNWIND labels(n) AS label
 RETURN label, count(*) AS count ORDER BY label`;

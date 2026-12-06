@@ -1,7 +1,7 @@
 import { DefaultSandbox, defineSandbox } from "eve/sandbox";
 
 // Each session gets its own sandbox seeded from agent/sandbox/workspace/: the Relate graph store
-// built by the pipeline (graph/), bin/rq, ontology.yaml and manifest.json. Relate serves it on
+// built by the pipeline (graph/), bin/rq, ontology.json (Neo4j Ontology Graph Spec; also stored in the graph) and manifest.json. Relate serves it on
 // loopback: 7401 writer (tools), 7402 read-only (model-written Cypher). Deny-all network policy:
 // nothing in the sandbox needs the internet after `prepare`.
 

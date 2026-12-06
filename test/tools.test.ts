@@ -152,9 +152,17 @@ describe("policies, schema, provenance", () => {
     noEmbeddings(modelSees(getPolicy, q));
   });
 
-  it("get_schema returns the ontology and live counts", async () => {
+  it("get_schema returns the Ontology Graph Spec document from Relate, and live counts", async () => {
     const out = await call(getSchema, {});
-    expect(out.result.ontology.labels.Decision.properties.reasoning).toBeDefined();
+    const o = out.result.ontology;
+    expect(out.result.source).toBe("CALL db.ontology.get('json')");
+    expect(o.schema).toBe("https://neo4j.com/docs/ontology-graph-spec/1.1.0/schema.json");
+    expect(o.nodes.Decision.properties.reasoning.type).toBe("STRING");
+    expect(o.nodes.Account.properties.status.one_of).toEqual(["active", "closed", "frozen"]);
+    expect(o.nodes.Decision.properties.fast_rp_embedding.dimension).toBe(128);
+    const about = Object.values<any>(o.relationships).find((r) => r.type === "ABOUT" && r.to.node === "Person");
+    expect(about.from.node).toBe("Decision");
+    expect(o.nodes.Decision.extensions.indexes.decision_text_ft.type).toBe("FULLTEXT");
     expect(out.result.live_counts.labels.Decision).toBeGreaterThanOrEqual(600);
   });
 
@@ -192,6 +200,35 @@ describe("execute_cypher (safe text-to-Cypher)", () => {
     expect(out.result.notifications.map((n: any) => n.title)).toContain("Unknown label");
     const forced = await call(executeCypher, { cypher: "MATCH (d:Decisoin) RETURN d.foo LIMIT 1", accept_warnings: true });
     expect(forced.result.status).toBe("ok");
+  });
+
+  it("adds the ontology's suggestions to unknown-name warnings", async () => {
+    const out = await call(executeCypher, {
+      cypher: "MATCH (c:Customer)-[:OWNZ]->(a:Account) WHERE a.statuz = 'frozen' RETURN c.name LIMIT 5",
+    });
+    expect(out.result.status).toBe("needs_repair");
+    const remedy = (title: string) => out.result.notifications.find((n: any) => n.title === title)?.remedy ?? "";
+    expect(remedy("Unknown label")).toMatch(/^.*Ontology: use Person: /); // alias "customer"
+    expect(remedy("Unknown relationship type")).toMatch(/OWNS/); // spelling
+    expect(remedy("Unknown property key")).toMatch(/`status` \(on Account/);
+  });
+
+  it("flags values outside a property's one_of", async () => {
+    const out = await call(executeCypher, {
+      cypher: "MATCH (a:Account) WHERE a.status = $s RETURN count(a) AS n",
+      parameters: { s: "Frozen" },
+    });
+    expect(out.result.status).toBe("needs_repair");
+    expect(out.result.notifications[0]).toMatchObject({ code: "Ontology.ValueNotInOneOf", remedy: "Use 'frozen' (values are case-sensitive)." });
+    const fixed = await call(executeCypher, { cypher: "MATCH (a:Account {status: 'frozen'}) RETURN count(a) AS n" });
+    expect(fixed.result.status).toBe("ok");
+  });
+
+  it("lets declared agent-written names through before any data exists", async () => {
+    const out = await call(executeCypher, { cypher: "MATCH (s:AgentSession)-[:PRODUCED]->(d:Decision) RETURN count(d) AS n" });
+    expect(out.result.status).toBe("ok");
+    const notes = (out.result.ontology_notes ?? []).map((n: any) => n.remedy).join(" ");
+    expect(notes).toMatch(/declares `PRODUCED`/); // Relate already knows the AgentSession label token
   });
 
   it("maps syntax errors to a repairable error", async () => {

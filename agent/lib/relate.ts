@@ -20,6 +20,8 @@ export type Notification = {
   description: string;
   severity: string;
   category?: string;
+  /** Relate's suggested fix; the ontology review appends its own. */
+  remedy?: string;
 };
 
 export type QueryResult = {
