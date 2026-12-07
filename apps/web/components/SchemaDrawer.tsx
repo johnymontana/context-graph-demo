@@ -173,7 +173,23 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        Read the Context Graph Blog Post
+                        Read the eve and Relate Blog Post
+                      </a>
+                    </Button>
+                    <Button
+                      asChild
+                      size="sm"
+                      colorPalette="blue"
+                      variant="outline"
+                      width="full"
+                      mt={2}
+                    >
+                      <a
+                        href="https://neo4j.com/blog/genai/hands-on-with-context-graphs-and-neo4j/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Read the Original Context Graph Post
                       </a>
                     </Button>
                   </Box>
