@@ -42,7 +42,7 @@ type Panel = "trace" | "inspector" | "console";
 type MobileTab = "chat" | "graph" | "details";
 
 const LINKS = [
-  { label: "Blog post", href: "https://neo4j.com/blog/genai/hands-on-with-context-graphs-and-neo4j/" },
+  { label: "Blog post", href: "https://lyonwj.com/blog/eve-relate-context-graph" },
   { label: "GitHub", href: "https://github.com/johnymontana/context-graph-demo" },
 ];
 

@@ -169,7 +169,7 @@ export function SchemaDrawer({ open, onOpenChange }: SchemaDrawerProps) {
                       width="full"
                     >
                       <a
-                        href="https://neo4j.com/blog/genai/hands-on-with-context-graphs-and-neo4j/"
+                        href="https://lyonwj.com/blog/eve-relate-context-graph"
                         target="_blank"
                         rel="noopener noreferrer"
                       >
