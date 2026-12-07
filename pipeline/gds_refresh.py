@@ -14,6 +14,9 @@ Ported from backend/app/gds_client.py `refresh_gds_analyses()`, with these fixes
 - The algorithm settings and GDS/Neo4j versions are written to a (:GraphBuild) node, so the agent
   can explain how the analytics were computed.
 - Decisions also get `pagerank` (influence within the decision graph) for the explorer's node size.
+- The ownership branch of the decision projection only matched co-owners of one account
+  (`()-[:OWNS]->()<-[:OWNS]-()`), so it missed decisions about two accounts with the same owner and
+  about a customer and their own account. It now follows up to two ownership hops in either direction.
 """
 
 from __future__ import annotations
@@ -63,8 +66,10 @@ CALL () {
 
   UNION
 
-  // Decisions about the same entity, or about accounts owned by the same entity
-  MATCH (d1:Decision)-[:ABOUT]->()(()-[:OWNS|OWNS_ACCOUNT]->()<-[:OWNS|OWNS_ACCOUNT]-()){0,1}()<-[:ABOUT]-(d2:Decision)
+  // Decisions about the same customer or account, about a customer and one of their accounts, about
+  // two accounts with the same owner, or about two co-owners of one account (up to two ownership
+  // hops, in either direction)
+  MATCH (d1:Decision)-[:ABOUT]->()-[:OWNS|OWNS_ACCOUNT]-{0,2}()<-[:ABOUT]-(d2:Decision)
   WHERE d1.id < d2.id
   RETURN d1, d2
 

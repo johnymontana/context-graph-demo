@@ -1,102 +1,107 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1040" viewBox="0 0 1000 1040" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1190" viewBox="0 0 1000 1190" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
   <title id="title">Context Graph Demo data model</title>
-  <desc id="desc">Decision is at the centre. A decision is ABOUT a Person, Organization or Account, APPLIED_POLICY a Policy, was MADE_BY an Employee, BELONGS_TO_DECISION_COMMUNITY a DecisionCommunity, and links to other decisions with CAUSED, INFLUENCED, PRECEDENT_FOR, CITED and HAS_SIMILAR_FACTORS. A Person OWNS accounts and WORKS_FOR an Organization, which OWNS_ACCOUNT accounts. Transactions go FROM_ACCOUNT and TO_ACCOUNT. Accounts belong to an AccountCommunity and share transactions with other accounts. Alerts and support tickets are REGARDING an account and RESOLVED_BY a decision. When the agent records a decision it writes an AgentSession, which PRODUCED the decision (the decision is MADE_BY it), and ToolCall nodes the decision was INFORMED_BY.</desc>
+  <desc id="desc">Decision is at the center. A decision is ABOUT a Person, Organization or Account, APPLIED_POLICY a Policy, was MADE_BY an Employee, BELONGS_TO_DECISION_COMMUNITY a DecisionCommunity, and links to other decisions with CAUSED, INFLUENCED, PRECEDENT_FOR, CITED and HAS_SIMILAR_FACTORS. A Person OWNS accounts and WORKS_FOR an Organization, which OWNS_ACCOUNT accounts. Transactions go FROM_ACCOUNT and TO_ACCOUNT. Accounts belong to an AccountCommunity and share transactions with other accounts. Alerts and support tickets are REGARDING an account and RESOLVED_BY a decision. When the agent records a decision it writes an AgentSession, with two relationships: the AgentSession PRODUCED the decision and the decision was MADE_BY the AgentSession. It also writes ToolCall nodes the decision was INFORMED_BY.</desc>
   <defs>
-    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
     <style>
-      .title { font-size: 24px; font-weight: 700; fill: #0f172a; }
-      .sub { font-size: 13.5px; fill: #475569; }
-      .e { stroke: #64748b; stroke-width: 1.6; fill: none; }
-      .rel { font-size: 12px; font-weight: 600; letter-spacing: 0.2px; fill: #334155; paint-order: stroke; stroke: #ffffff; stroke-width: 5px; stroke-linejoin: round; }
-      .note { font-size: 12px; fill: #64748b; paint-order: stroke; stroke: #ffffff; stroke-width: 5px; stroke-linejoin: round; }
-      .node { font-size: 15px; font-weight: 600; }
-      .grp { font-size: 13px; font-weight: 600; fill: #475569; }
-      .foot { font-size: 13px; font-weight: 600; fill: #475569; }
-      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; fill: #334155; }
+      .title { font-size: 26px; font-weight: 700; fill: #0f172a; }
+      .sub { font-size: 16px; fill: #475569; }
+      .e { stroke: #64748b; stroke-width: 1.8; fill: none; }
+      .rel { font-size: 15px; font-weight: 600; letter-spacing: 0.2px; fill: #334155; paint-order: stroke; stroke: #ffffff; stroke-width: 5px; stroke-linejoin: round; }
+      .note { font-size: 15px; fill: #64748b; paint-order: stroke; stroke: #ffffff; stroke-width: 5px; stroke-linejoin: round; }
+      .node { font-size: 17px; font-weight: 600; }
+      .grp { font-size: 15px; font-weight: 600; fill: #475569; }
+      .foot { font-size: 15px; font-weight: 600; fill: #475569; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; fill: #334155; }
     </style>
   </defs>
-  <rect x="0" y="0" width="1000" height="1040" rx="18" fill="#ffffff"/>
-  <text x="32" y="50" class="title">Context Graph Demo: data model</text>
-  <text x="32" y="78" class="sub">Arrows show relationship direction. The full schema is the ontology: get_schema, or "About &amp; schema" in the app.</text>
-  <g transform="translate(0,-50)">
-  <rect x="480" y="822" width="200" height="146" rx="14" fill="#fefce8" stroke="#eab308" stroke-width="1.2" stroke-dasharray="5 4"/>
-  <text x="580" y="846" class="grp" text-anchor="middle">Alert or SupportTicket</text>
-  <rect x="692" y="742" width="290" height="132" rx="14" fill="#fff7ed" stroke="#f97316" stroke-width="1.2" stroke-dasharray="5 4"/>
-  <text x="837" y="835" class="grp" text-anchor="middle">Written by record_decision on</text>
-  <text x="837" y="853" class="grp" text-anchor="middle">approval, in the chat's own sandbox</text>
-  <path d="M387.0,395.0 L165.6,227.0" class="e" marker-end="url(#arr)"/>
-  <text x="290.3" y="315.0" class="rel" text-anchor="start">WORKS_FOR</text>
-  <path d="M401.2,445.0 L260.2,633.0" class="e" marker-end="url(#arr)"/>
-  <text x="342.8" y="543.0" class="rel" text-anchor="start">OWNS</text>
-  <path d="M136.0,225.0 L233.5,633.0" class="e" marker-end="url(#arr)"/>
-  <text x="172.8" y="429.0" class="rel" text-anchor="end">OWNS_ACCOUNT</text>
-  <path d="M365.4,875.0 L255.8,687.0" class="e" marker-end="url(#arr)"/>
-  <text x="304.1" y="792.4" class="rel" text-anchor="end">FROM_ACCOUNT</text>
-  <text x="304.1" y="807.4" class="rel" text-anchor="end">TO_ACCOUNT</text>
-  <path d="M226.5,685.0 L124.6,873.0" class="e" marker-end="url(#arr)"/>
-  <text x="168.6" y="759.6" class="rel" text-anchor="end">BELONGS_TO_</text>
-  <text x="168.6" y="774.6" class="rel" text-anchor="end">ACCOUNT_COMMUNITY</text>
-  <text x="168.6" y="789.6" class="note" text-anchor="end">(Leiden)</text>
-  <path d="M298.0,652 C352.0,630 352.0,690 300.0,670" class="e" marker-end="url(#arr)"/>
-  <text x="358.0" y="652.0" class="rel" text-anchor="start">SHARES_HIGH_</text>
-  <text x="358.0" y="667.0" class="rel" text-anchor="start">PERCENTAGE_OF_</text>
-  <text x="358.0" y="682.0" class="rel" text-anchor="start">TRANSACTIONS_WITH</text>
-  <text x="358.0" y="697.0" class="note" text-anchor="start">(Node Similarity)</text>
-  <path d="M601.0,420.0 L481.0,420.0" class="e" marker-end="url(#arr)"/>
-  <text x="541.0" y="411.0" class="rel" text-anchor="middle">ABOUT</text>
-  <path d="M601.0,395.5 L195.0,227.0" class="e" marker-end="url(#arr)"/>
-  <text x="398.0" y="301.3" class="rel" text-anchor="middle">ABOUT</text>
-  <path d="M616.2,445.0 L287.2,633.0" class="e" marker-end="url(#arr)"/>
-  <text x="468.2" y="517.6" class="rel" text-anchor="middle">ABOUT</text>
-  <path d="M693.8,395.0 L853.5,277.0" class="e" marker-end="url(#arr)"/>
-  <text x="795.6" y="346.1" class="rel" text-anchor="start">APPLIED_POLICY</text>
-  <path d="M719.0,414.9 L829.0,405.3" class="e" marker-end="url(#arr)"/>
-  <text x="774.0" y="400.1" class="rel" text-anchor="middle">MADE_BY</text>
-  <path d="M704.2,445.0 L842.2,523.0" class="e" marker-end="url(#arr)"/>
-  <text x="782.3" y="484.1" class="rel" text-anchor="start">BELONGS_TO_DECISION_</text>
-  <text x="782.3" y="499.1" class="rel" text-anchor="start">COMMUNITY (Leiden)</text>
-  <path d="M652,396.0 C630,328 700,328 676,394.0" class="e" marker-end="url(#arr)"/>
-  <text x="664.0" y="284.0" class="rel" text-anchor="middle">CAUSED · INFLUENCED</text>
-  <text x="664.0" y="299.0" class="rel" text-anchor="middle">PRECEDENT_FOR · CITED</text>
-  <text x="664.0" y="314.0" class="rel" text-anchor="middle">HAS_SIMILAR_FACTORS (KNN)</text>
-  <path d="M672,445.0 L752,758" class="e" marker-end="url(#arr)"/>
-  <text x="732.0" y="732.0" class="rel" text-anchor="end">INFORMED_BY</text>
-  <path d="M706,446.0 L878,757" class="e" marker-end="url(#arr)" marker-start="url(#arr)"/>
-  <text x="822.0" y="620.0" class="rel" text-anchor="start">MADE_BY ↓</text>
-  <text x="822.0" y="635.0" class="rel" text-anchor="start">PRODUCED ↑</text>
-  <path d="M500,822 L283.3,687.0" class="e" marker-end="url(#arr)"/>
-  <text x="392.0" y="748.0" class="rel" text-anchor="start">REGARDING</text>
-  <path d="M610,822 L622,447.0" class="e" marker-end="url(#arr)"/>
-  <text x="602.0" y="660.0" class="rel" text-anchor="end">RESOLVED_BY</text>
-  <rect x="58.5" y="178.0" width="143" height="44" rx="22.0" fill="#EF4444"/>
-  <text x="130" y="205.5" class="node" fill="#ffffff" text-anchor="middle">Organization</text>
-  <rect x="364.0" y="398.0" width="112" height="44" rx="22.0" fill="#3B82F6"/>
-  <text x="420" y="425.5" class="node" fill="#ffffff" text-anchor="middle">Person</text>
-  <rect x="184.0" y="638.0" width="112" height="44" rx="22.0" fill="#22C55E"/>
-  <text x="240" y="665.5" class="node" fill="#0f172a" text-anchor="middle">Account</text>
-  <rect x="21.0" y="878.0" width="178" height="44" rx="22.0" fill="#86EFAC"/>
-  <text x="110" y="905.5" class="node" fill="#0f172a" text-anchor="middle">AccountCommunity</text>
-  <rect x="312.5" y="878.0" width="135" height="44" rx="22.0" fill="#F59E0B"/>
-  <text x="380" y="905.5" class="node" fill="#0f172a" text-anchor="middle">Transaction</text>
-  <rect x="524.0" y="856.0" width="112" height="44" rx="22.0" fill="#EAB308"/>
-  <text x="580" y="883.5" class="node" fill="#0f172a" text-anchor="middle">Alert</text>
-  <rect x="504.0" y="914.0" width="152" height="44" rx="22.0" fill="#6366F1"/>
-  <text x="580" y="941.5" class="node" fill="#ffffff" text-anchor="middle">SupportTicket</text>
-  <rect x="604.0" y="398.0" width="112" height="44" rx="22.0" fill="#8B5CF6"/>
-  <text x="660" y="425.5" class="node" fill="#ffffff" text-anchor="middle">Decision</text>
-  <rect x="834.0" y="228.0" width="112" height="44" rx="22.0" fill="#14B8A6"/>
-  <text x="890" y="255.5" class="node" fill="#0f172a" text-anchor="middle">Policy</text>
-  <rect x="834.0" y="378.0" width="112" height="44" rx="22.0" fill="#0EA5E9"/>
-  <text x="890" y="405.5" class="node" fill="#ffffff" text-anchor="middle">Employee</text>
-  <rect x="797.0" y="528.0" width="186" height="44" rx="22.0" fill="#C084FC"/>
-  <text x="890" y="555.5" class="node" fill="#0f172a" text-anchor="middle">DecisionCommunity</text>
-  <rect x="704.0" y="760.0" width="112" height="44" rx="22.0" fill="#FB923C"/>
-  <text x="760" y="787.5" class="node" fill="#0f172a" text-anchor="middle">ToolCall</text>
-  <rect x="828.5" y="760.0" width="143" height="44" rx="22.0" fill="#F97316"/>
-  <text x="900" y="787.5" class="node" fill="#ffffff" text-anchor="middle">AgentSession</text>
-  </g>
-  <text x="32" y="966" class="foot">Also in the ontology:</text>
-  <text x="32" y="988" class="mono">(:Alert)-[:TRIGGERED_BY]-&gt;(:Transaction)   (:Alert|SupportTicket)-[:ASSIGNED_TO]-&gt;(:Employee)</text>
-  <text x="32" y="1007" class="mono">(:SupportTicket)-[:SUBMITTED_BY]-&gt;(:Person)   (:SupportTicket)-[:RELATED_TO]-&gt;(:Transaction)</text>
-  <text x="32" y="1026" class="mono">(:Transaction)-[:COUNTERPARTY]-&gt;(:Organization)   build provenance: (:GraphBuild)</text>
+  <rect x="0" y="0" width="1000" height="1190" rx="18" fill="#ffffff"/>
+  <text x="32" y="52" class="title">Context Graph Demo: data model</text>
+  <text x="32" y="82" class="sub">Arrows show relationship direction. The full schema is the ontology: get_schema, or "About &amp; schema" in the app.</text>
+  <rect x="486" y="884" width="208" height="162" rx="14" fill="#fefce8" stroke="#eab308" stroke-width="1.2" stroke-dasharray="5 4"/>
+  <text x="590.0" y="910" class="grp" text-anchor="middle">Alert or SupportTicket</text>
+  <rect x="760" y="434" width="230" height="278" rx="14" fill="#fff7ed" stroke="#f97316" stroke-width="1.2" stroke-dasharray="5 4"/>
+  <text x="875.0" y="652" class="grp" text-anchor="middle">Written by record_decision</text>
+  <text x="875.0" y="672" class="grp" text-anchor="middle">on approval, in the chat&#x27;s</text>
+  <text x="875.0" y="692" class="grp" text-anchor="middle">own sandbox</text>
+  <path d="M313.7,446.2 L142.4,195.5" class="e" marker-end="url(#arr)"/>
+  <text x="276" y="418" class="rel" text-anchor="end">WORKS_FOR</text>
+  <path d="M317.6,493.9 L213.3,694.3" class="e" marker-end="url(#arr)"/>
+  <text x="290" y="600" class="rel" text-anchor="start">OWNS</text>
+  <path d="M128.3,194.0 L196.5,694.0" class="e" marker-end="url(#arr)"/>
+  <text x="146" y="460" class="rel" text-anchor="end">OWNS_ACCOUNT</text>
+  <path d="M344.6,944.2 L216.5,745.5" class="e" marker-end="url(#arr)"/>
+  <text x="318" y="880" class="rel" text-anchor="start">FROM_ACCOUNT</text>
+  <text x="318" y="899" class="rel" text-anchor="start">TO_ACCOUNT</text>
+  <path d="M191.8,743.9 L123.9,942.2" class="e" marker-end="url(#arr)"/>
+  <text x="134" y="812" class="rel" text-anchor="end">BELONGS_TO_</text>
+  <text x="134" y="831" class="rel" text-anchor="end">ACCOUNT_</text>
+  <text x="134" y="850" class="rel" text-anchor="end">COMMUNITY</text>
+  <text x="134" y="869" class="note" text-anchor="end">(Leiden)</text>
+  <path d="M256.0,706 C314.0,680 314.0,760 260.0,737" class="e" marker-end="url(#arr)"/>
+  <text x="324.0" y="698" class="rel" text-anchor="start">SHARES_HIGH_</text>
+  <text x="324.0" y="717" class="rel" text-anchor="start">PERCENTAGE_OF_</text>
+  <text x="324.0" y="736" class="rel" text-anchor="start">TRANSACTIONS_WITH</text>
+  <text x="324.0" y="755" class="note" text-anchor="start">(Node Similarity)</text>
+  <path d="M477.0,470.0 L395.0,470.0" class="e" marker-end="url(#arr)"/>
+  <text x="436" y="460" class="rel" text-anchor="middle">ABOUT</text>
+  <path d="M507.4,446.4 L159.2,194.8" class="e" marker-end="url(#arr)"/>
+  <text x="318" y="368" class="rel" text-anchor="middle">ABOUT</text>
+  <path d="M507.9,493.6 L233.7,695.2" class="e" marker-end="url(#arr)"/>
+  <text x="402" y="596" class="rel" text-anchor="start">ABOUT</text>
+  <path d="M565.6,446.3 L847.9,185.0" class="e" marker-end="url(#arr)"/>
+  <text x="782" y="240" class="rel" text-anchor="end">APPLIED_POLICY</text>
+  <path d="M585.1,447.1 L827.0,324.4" class="e" marker-end="url(#arr)"/>
+  <text x="790" y="376" class="rel" text-anchor="start">BELONGS_TO_DECISION_</text>
+  <text x="790" y="395" class="rel" text-anchor="start">COMMUNITY (Leiden)</text>
+  <path d="M604.0,462 L791.0,462" class="e" marker-end="url(#arr)"/>
+  <path d="M792.0,478 L606.0,478" class="e" marker-end="url(#arr)"/>
+  <text x="682.0" y="452" class="rel" text-anchor="middle">MADE_BY</text>
+  <text x="682.0" y="502" class="rel" text-anchor="middle">PRODUCED</text>
+  <path d="M594.7,488.0 L818.4,561.4" class="e" marker-end="url(#arr)"/>
+  <text x="756" y="568" class="rel" text-anchor="end">INFORMED_BY</text>
+  <path d="M550.9,493.9 L688.2,794.3" class="e" marker-end="url(#arr)"/>
+  <text x="662" y="712" class="rel" text-anchor="start">MADE_BY</text>
+  <path d="M526,446 C500,378 574,378 552,444" class="e" marker-end="url(#arr)"/>
+  <text x="540" y="302" class="rel" text-anchor="middle">CAUSED · INFLUENCED ·</text>
+  <text x="540" y="321" class="rel" text-anchor="middle">PRECEDENT_FOR · CITED ·</text>
+  <text x="540" y="340" class="rel" text-anchor="middle">HAS_SIMILAR_FACTORS</text>
+  <text x="540" y="359" class="rel" text-anchor="middle">(KNN)</text>
+  <path d="M510,884 L245.5,744.1" class="e" marker-end="url(#arr)"/>
+  <text x="380" y="800" class="rel" text-anchor="start">REGARDING</text>
+  <path d="M600,884 L546,496.0" class="e" marker-end="url(#arr)"/>
+  <text x="562" y="760" class="rel" text-anchor="end">RESOLVED_BY</text>
+  <rect x="44.0" y="147.0" width="162" height="46" rx="23.0" fill="#EF4444"/>
+  <text x="125" y="176" class="node" fill="#ffffff" text-anchor="middle">Organization</text>
+  <rect x="268.0" y="447.0" width="124" height="46" rx="23.0" fill="#3B82F6"/>
+  <text x="330" y="476" class="node" fill="#ffffff" text-anchor="middle">Person</text>
+  <rect x="478.0" y="447.0" width="124" height="46" rx="23.0" fill="#8B5CF6"/>
+  <text x="540" y="476" class="node" fill="#ffffff" text-anchor="middle">Decision</text>
+  <rect x="813.0" y="137.0" width="124" height="46" rx="23.0" fill="#14B8A6"/>
+  <text x="875" y="166" class="node" fill="#0f172a" text-anchor="middle">Policy</text>
+  <rect x="768.5" y="277.0" width="213" height="46" rx="23.0" fill="#C084FC"/>
+  <text x="875" y="306" class="node" fill="#0f172a" text-anchor="middle">DecisionCommunity</text>
+  <rect x="794.0" y="447.0" width="162" height="46" rx="23.0" fill="#F97316"/>
+  <text x="875" y="476" class="node" fill="#ffffff" text-anchor="middle">AgentSession</text>
+  <rect x="813.0" y="557.0" width="124" height="46" rx="23.0" fill="#FB923C"/>
+  <text x="875" y="586" class="node" fill="#0f172a" text-anchor="middle">ToolCall</text>
+  <rect x="638.0" y="797.0" width="124" height="46" rx="23.0" fill="#0EA5E9"/>
+  <text x="700" y="826" class="node" fill="#ffffff" text-anchor="middle">Employee</text>
+  <rect x="138.0" y="697.0" width="124" height="46" rx="23.0" fill="#22C55E"/>
+  <text x="200" y="726" class="node" fill="#0f172a" text-anchor="middle">Account</text>
+  <rect x="13.5" y="945.0" width="203" height="46" rx="23.0" fill="#86EFAC"/>
+  <text x="115" y="974" class="node" fill="#0f172a" text-anchor="middle">AccountCommunity</text>
+  <rect x="284.0" y="945.0" width="152" height="46" rx="23.0" fill="#F59E0B"/>
+  <text x="360" y="974" class="node" fill="#0f172a" text-anchor="middle">Transaction</text>
+  <rect x="528.0" y="927.0" width="124" height="46" rx="23.0" fill="#EAB308"/>
+  <text x="590" y="956" class="node" fill="#0f172a" text-anchor="middle">Alert</text>
+  <rect x="503.5" y="987.0" width="173" height="46" rx="23.0" fill="#6366F1"/>
+  <text x="590" y="1016" class="node" fill="#ffffff" text-anchor="middle">SupportTicket</text>
+  <text x="32" y="1080" class="foot">Also in the ontology:</text>
+  <text x="32" y="1106" class="mono">(:Alert)-[:TRIGGERED_BY]-&gt;(:Transaction)</text>
+  <text x="500" y="1106" class="mono">(:Alert|SupportTicket)-[:ASSIGNED_TO]-&gt;(:Employee)</text>
+  <text x="32" y="1128" class="mono">(:SupportTicket)-[:SUBMITTED_BY]-&gt;(:Person)</text>
+  <text x="500" y="1128" class="mono">(:SupportTicket)-[:RELATED_TO]-&gt;(:Transaction)</text>
+  <text x="32" y="1150" class="mono">(:Transaction)-[:COUNTERPARTY]-&gt;(:Organization)</text>
+  <text x="500" y="1150" class="mono">build provenance: (:GraphBuild)</text>
 </svg>

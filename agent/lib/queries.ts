@@ -352,7 +352,7 @@ RETURN count(*) AS linked`;
 export const STRUCTURAL_NEIGHBOURS = `
 MATCH (d:Decision {id: $id})
 CALL (d) {
-  MATCH (d)-[:ABOUT]->()(()-[:OWNS|OWNS_ACCOUNT]->()<-[:OWNS|OWNS_ACCOUNT]-()){0,1}()<-[:ABOUT]-(n:Decision)
+  MATCH (d)-[:ABOUT]->()-[:OWNS|OWNS_ACCOUNT]-{0,2}()<-[:ABOUT]-(n:Decision)
   WHERE n <> d
   RETURN n
   UNION
