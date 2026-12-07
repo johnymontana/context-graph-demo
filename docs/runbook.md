@@ -166,8 +166,10 @@ The demo is public, so it relies on layered controls:
      conversation" message.
    - Each `precedent_researcher` subagent has its own cap, `RESEARCHER_COST_CAP_USD` (default a quarter of
      the session cap), so one parallel review can't spend several times the session cap.
-   - Cost is estimated from token counts (`agent/lib/cost.ts`), because `costUsd` is only reported
-     through AI Gateway. Keep the price env vars in line with the model.
+   - Cost is estimated from token counts at the model's list prices (`DEFAULT_PRICES` in
+     `agent/lib/cost.ts`, gpt-6-luna's), because `costUsd` is only reported through AI Gateway. The
+     cap and the UI's cost display share those prices, so update them when you change `OPENAI_MODEL`.
+     The `OPENAI_*_USD_PER_M` env vars override the cap's prices only.
 3. **Firewall rate limit**: add one in the Vercel dashboard (Firewall → Rules), for example:
    - **If** request path starts with `/eve/v1/session` **and** method is `POST` (session creation, prewarm, messages, approvals);
    - **then** rate limit 20 requests per 10 minutes per IP, then deny for 10 minutes.
