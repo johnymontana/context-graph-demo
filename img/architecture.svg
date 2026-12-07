@@ -1,148 +1,162 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="900" viewBox="0 0 1280 900" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="920" viewBox="0 0 1000 920" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
   <title id="title">Context Graph Demo architecture</title>
-  <desc id="desc">Runtime: the visitor's browser runs the Next.js UI and Relate WASM over the explorer copy of the snapshot. One Vercel project serves the web app and an eve agent; each conversation gets a Vercel Sandbox where Relate serves the snapshot on a writer port 7401 and a read-only port 7402. The agent calls the OpenAI API. Build time: the pipeline uses Neo4j and GDS, exports with relate pull, and finalize writes the committed snapshot that eve deploy ships.</desc>
+  <desc id="desc">Runtime: the visitor's browser runs the Next.js UI and Relate compiled to WebAssembly over a copy of the snapshot. One Vercel project serves the web app and an eve agent; each conversation gets a Vercel Sandbox where Relate serves its own copy of the snapshot on a writer port 7401 and a read-only port 7402. The agent calls the OpenAI API. Build time: the pipeline generates the data in Neo4j, adds narratives, embeddings and Graph Data Science features, exports it with relate pull, and finalize writes the committed snapshot that deploys with the app.</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
     </marker>
     <style>
-      .title { font-size: 22px; font-weight: 700; fill: #0f172a; }
-      .group { font-size: 15px; font-weight: 700; fill: #0f172a; }
-      .h { font-size: 14px; font-weight: 600; fill: #0f172a; }
-      .t { font-size: 12.5px; fill: #334155; }
-      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; fill: #334155; }
-      .lbl { font-size: 11.5px; fill: #475569; }
+      .title { font-size: 24px; font-weight: 700; fill: #0f172a; }
+      .sub { font-size: 13.5px; fill: #475569; }
+      .band { font-size: 12px; font-weight: 700; letter-spacing: 1.5px; fill: #64748b; }
+      .group { font-size: 16px; font-weight: 700; fill: #0f172a; }
+      .h { font-size: 14.5px; font-weight: 600; fill: #0f172a; }
+      .t { font-size: 13px; fill: #334155; }
+      .s { font-size: 12.5px; fill: #475569; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 12px; fill: #334155; }
+      .lbl { font-size: 12px; fill: #475569; paint-order: stroke; stroke: #ffffff; stroke-width: 4px; stroke-linejoin: round; }
+      .step { font-size: 14px; font-weight: 600; fill: #0f172a; }
+      .stepsub { font-size: 12px; fill: #475569; }
       .edge { stroke: #334155; stroke-width: 1.6; fill: none; }
+      .dash { stroke: #a78bfa; stroke-width: 1.4; stroke-dasharray: 4 4; fill: none; }
       .card { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.2; }
     </style>
   </defs>
 
-  <!-- Solid background so the diagram reads the same on light and dark themes -->
-  <rect x="0" y="0" width="1280" height="900" rx="18" fill="#ffffff"/>
-  <text x="30" y="46" class="title">Context Graph Demo: architecture</text>
-  <text x="1250" y="46" class="lbl" text-anchor="end">runtime (top) · build time (bottom)</text>
+  <!-- Solid background: reads the same on GitHub's light and dark themes -->
+  <rect x="0" y="0" width="1000" height="920" rx="18" fill="#ffffff"/>
+  <text x="30" y="48" class="title">Context Graph Demo: architecture</text>
+  <text x="30" y="74" class="sub">No database server at runtime: Relate is embedded in each sandbox and in the browser. Neo4j runs only at build time.</text>
 
-  <!-- Browser -->
-  <rect x="30" y="80" width="340" height="330" rx="14" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="50" y="106" class="group">Visitor's browser</text>
-  <rect x="50" y="120" width="300" height="130" rx="10" class="card"/>
-  <text x="66" y="144" class="h">Relate WASM (Web Worker)</text>
-  <text x="66" y="166" class="t">Graph panel, decision trace,</text>
-  <text x="66" y="184" class="t">Cypher console, FastRP lookalikes</text>
-  <text x="66" y="202" class="t">Snapshot copy loaded from /graph/*.jsonl,</text>
-  <text x="66" y="220" class="t">cached in OPFS (keyed by store_sha256)</text>
-  <text x="66" y="238" class="t">No server round trip for browsing</text>
-  <rect x="50" y="270" width="300" height="120" rx="10" class="card"/>
-  <text x="66" y="294" class="h">Next.js UI (apps/web)</text>
-  <text x="66" y="316" class="t">Chat with live tool steps and subagents</text>
-  <text x="66" y="334" class="t">Query inspector: Cypher, PROFILE plan</text>
-  <text x="66" y="352" class="t">Approval cards for record_decision</text>
-  <text x="66" y="370" class="t">useEveAgent client</text>
+  <text x="30" y="106" class="band">RUNTIME</text>
 
-  <!-- Note -->
-  <rect x="30" y="440" width="340" height="110" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
-  <text x="50" y="468" class="h">No database server at runtime</text>
-  <text x="50" y="490" class="t">Relate is embedded: in each sandbox and in the</text>
-  <text x="50" y="508" class="t">browser. Neo4j + GDS run only at build time.</text>
-  <text x="50" y="530" class="t">Runtime credential: OPENAI_API_KEY only.</text>
+  <!-- ========== Visitor's browser ========== -->
+  <rect x="30" y="116" width="370" height="370" rx="14" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="50" y="144" class="group">Visitor's browser</text>
 
-  <!-- Vercel project -->
-  <rect x="450" y="80" width="550" height="470" rx="14" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5"/>
-  <text x="470" y="106" class="group">Vercel project (vercel.ts)</text>
-  <rect x="470" y="120" width="510" height="70" rx="10" class="card"/>
-  <text x="486" y="144" class="h">web service: Next.js (apps/web)</text>
-  <text x="486" y="166" class="t">Serves the UI, /graph/*.jsonl and relate_bg.wasm (static files)</text>
-  <rect x="470" y="210" width="510" height="110" rx="10" class="card"/>
-  <text x="486" y="234" class="h">agent service: eve agent (agent/), /eve/v1/*</text>
-  <text x="486" y="256" class="t">Tools, skills, parallel precedent_researcher subagents</text>
-  <text x="486" y="274" class="t">Durable sessions, per-session cost cap, approvals</text>
-  <text x="486" y="292" class="t">Statements run in the sandbox through bin/rq</text>
-  <text x="486" y="310" class="t">Optional write-back to a moderated Neo4j (off by default)</text>
+  <rect x="50" y="160" width="330" height="128" rx="10" class="card"/>
+  <text x="66" y="185" class="h">Relate WASM in a Web Worker</text>
+  <text x="66" y="208" class="t">Loads a copy of the snapshot,</text>
+  <text x="66" y="227" class="t">cached in OPFS by its checksum</text>
+  <text x="66" y="250" class="t">Runs the graph panel, decision trace,</text>
+  <text x="66" y="269" class="t">Cypher console and FastRP lookalikes</text>
 
-  <rect x="470" y="340" width="510" height="190" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.4"/>
-  <text x="486" y="364" class="h">Vercel Sandbox: one per conversation</text>
-  <text x="486" y="384" class="t">Own copy of the snapshot · network deny-all · stops when idle</text>
-  <rect x="490" y="400" width="225" height="112" rx="8" class="card"/>
-  <text x="504" y="424" class="h">relate serve :7401</text>
-  <text x="504" y="446" class="t">Writer</text>
-  <text x="504" y="464" class="t">Tool queries, record_decision</text>
-  <text x="504" y="482" class="t">Hybrid search (WRRF),</text>
-  <text x="504" y="500" class="t">MATCH TRAIL, ANY SHORTEST</text>
-  <rect x="735" y="400" width="225" height="112" rx="8" class="card"/>
-  <text x="749" y="424" class="h">relate serve :7402</text>
-  <text x="749" y="446" class="t">Read-only</text>
-  <text x="749" y="464" class="t">execute_cypher: model-written</text>
-  <text x="749" y="482" class="t">Cypher, checked with EXPLAIN</text>
-  <text x="749" y="500" class="t">and against the ontology</text>
+  <rect x="50" y="304" width="330" height="162" rx="10" class="card"/>
+  <text x="66" y="329" class="h">Next.js UI (apps/web)</text>
+  <text x="66" y="352" class="t">Chat with live tool steps and subagents</text>
+  <text x="66" y="373" class="t">Query inspector: Cypher, PROFILE plan,</text>
+  <text x="66" y="392" class="t">engine time and notifications</text>
+  <text x="66" y="413" class="t">Approval cards for record_decision</text>
+  <text x="66" y="434" class="t">eve React client (useEveAgent)</text>
 
-  <!-- OpenAI -->
-  <rect x="1060" y="210" width="190" height="110" rx="14" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
-  <text x="1076" y="236" class="group">OpenAI API</text>
-  <text x="1076" y="260" class="t">Chat model</text>
-  <text x="1076" y="278" class="t">(OPENAI_MODEL)</text>
-  <text x="1076" y="296" class="t">Query embeddings</text>
+  <!-- ========== OpenAI ========== -->
+  <rect x="30" y="510" width="370" height="96" rx="14" fill="#fefce8" stroke="#ca8a04" stroke-width="1.5"/>
+  <text x="50" y="538" class="group">OpenAI API</text>
+  <text x="50" y="562" class="t">Chat model and query embeddings</text>
+  <text x="50" y="586" class="t">The only runtime secret: <tspan class="mono">OPENAI_API_KEY</tspan></text>
 
-  <!-- Runtime edges -->
-  <path class="edge" d="M470,155 C420,155 410,185 352,185" marker-end="url(#arrow)"/>
-  <text x="410" y="140" class="lbl" text-anchor="middle">static</text>
-  <text x="410" y="153" class="lbl" text-anchor="middle">snapshot</text>
-  <path class="edge" d="M352,330 C410,330 410,265 468,265" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <text x="410" y="352" class="lbl" text-anchor="middle">/eve/v1/*</text>
-  <text x="410" y="365" class="lbl" text-anchor="middle">streamed</text>
-  <path class="edge" d="M725,320 L725,338" marker-end="url(#arrow)"/>
-  <path class="edge" d="M980,265 L1058,265" marker-end="url(#arrow)"/>
-  <text x="1019" y="256" class="lbl" text-anchor="middle">HTTPS</text>
+  <!-- ========== Vercel project ========== -->
+  <rect x="490" y="116" width="480" height="490" rx="14" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="510" y="144" class="group">One Vercel project (vercel.ts)</text>
 
-  <!-- Build time -->
-  <rect x="30" y="600" width="1220" height="270" rx="14" fill="#faf5ff" stroke="#7c3aed" stroke-width="1.5"/>
-  <text x="50" y="628" class="group">Build time: pipeline/ via make graph (not deployed)</text>
+  <rect x="510" y="160" width="440" height="68" rx="10" class="card"/>
+  <text x="526" y="185" class="h">web service: Next.js (apps/web)</text>
+  <text x="526" y="208" class="t">The UI and static files: snapshot copy, relate_bg.wasm</text>
 
-  <rect x="50" y="648" width="140" height="58" rx="8" class="card"/>
-  <text x="120" y="672" class="h" text-anchor="middle">generate</text>
-  <text x="120" y="692" class="lbl" text-anchor="middle">seeded data</text>
-  <rect x="220" y="648" width="140" height="58" rx="8" class="card"/>
-  <text x="290" y="672" class="h" text-anchor="middle">narrate</text>
-  <text x="290" y="692" class="lbl" text-anchor="middle">OpenAI case notes</text>
-  <rect x="390" y="648" width="140" height="58" rx="8" class="card"/>
-  <text x="460" y="672" class="h" text-anchor="middle">embed</text>
-  <text x="460" y="692" class="lbl" text-anchor="middle">OpenAI text vectors</text>
-  <rect x="560" y="648" width="140" height="58" rx="8" class="card"/>
-  <text x="630" y="672" class="h" text-anchor="middle">gds</text>
-  <text x="630" y="692" class="lbl" text-anchor="middle">graph algorithms</text>
-  <rect x="730" y="648" width="140" height="58" rx="8" class="card"/>
-  <text x="800" y="672" class="h" text-anchor="middle">export</text>
-  <text x="800" y="692" class="lbl" text-anchor="middle">relate pull</text>
-  <rect x="900" y="648" width="140" height="58" rx="8" class="card"/>
-  <text x="970" y="672" class="h" text-anchor="middle">finalize</text>
-  <text x="970" y="692" class="lbl" text-anchor="middle">indexes, ontology</text>
+  <rect x="510" y="244" width="440" height="124" rx="10" class="card"/>
+  <text x="526" y="269" class="h">agent service: eve agent (agent/), /eve/v1/*</text>
+  <text x="526" y="292" class="t">Tools, skills, parallel precedent_researcher subagents</text>
+  <text x="526" y="311" class="t">Durable sessions, approvals, a hard cost cap per chat</text>
+  <text x="526" y="330" class="t">Runs Cypher in the chat's sandbox through bin/rq</text>
+  <text x="526" y="349" class="t">Optional write-back to Neo4j (off by default)</text>
 
-  <path class="edge" d="M190,677 L218,677" marker-end="url(#arrow)"/>
-  <path class="edge" d="M360,677 L388,677" marker-end="url(#arrow)"/>
-  <path class="edge" d="M530,677 L558,677" marker-end="url(#arrow)"/>
-  <path class="edge" d="M700,677 L728,677" marker-end="url(#arrow)"/>
-  <path class="edge" d="M870,677 L898,677" marker-end="url(#arrow)"/>
+  <!-- Sandbox -->
+  <rect x="510" y="392" width="440" height="196" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="526" y="416" class="h">Vercel Sandbox: one per conversation</text>
+  <text x="526" y="436" class="s">Own snapshot copy · network deny-all · stops when idle</text>
 
-  <rect x="50" y="740" width="820" height="110" rx="10" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
-  <text x="66" y="766" class="h">Neo4j Enterprise + Graph Data Science (docker compose / CI service)</text>
-  <text x="66" y="788" class="t">FastRP structural embeddings · KNN similar decisions · Node Similarity shared-transaction accounts</text>
-  <text x="66" y="806" class="t">Leiden decision and account communities · PageRank influence</text>
-  <text x="66" y="828" class="t">Deterministic: fixed seed and anchor date, concurrency 1, recreated database</text>
-  <path class="edge" stroke-dasharray="4 3" d="M120,706 L120,738"/>
-  <path class="edge" stroke-dasharray="4 3" d="M290,706 L290,738"/>
-  <path class="edge" stroke-dasharray="4 3" d="M460,706 L460,738"/>
-  <path class="edge" stroke-dasharray="4 3" d="M630,706 L630,738"/>
-  <path class="edge" stroke-dasharray="4 3" d="M800,706 L800,738"/>
+  <rect x="526" y="450" width="200" height="124" rx="10" class="card"/>
+  <text x="540" y="473" class="h">relate serve :7401</text>
+  <text x="540" y="491" class="s">writer</text>
+  <text x="540" y="512" class="t">The tools' queries</text>
+  <text x="540" y="530" class="t">record_decision writes</text>
+  <text x="540" y="548" class="t">Hybrid search (WRRF)</text>
+  <text x="540" y="566" class="t">Trails, shortest paths</text>
 
-  <rect x="900" y="730" width="330" height="120" rx="10" fill="#ffffff" stroke="#16a34a" stroke-width="1.4"/>
-  <text x="916" y="754" class="h">Committed snapshot (in the repo)</text>
-  <text x="916" y="776" class="mono">agent/sandbox/workspace/graph</text>
-  <text x="916" y="794" class="mono">  + ontology.json, manifest.json</text>
-  <text x="916" y="812" class="mono">apps/web/public/graph/*.jsonl</text>
-  <text x="916" y="830" class="mono">agent/lib/snapshot.generated.ts</text>
-  <path class="edge" d="M970,706 L970,728" marker-end="url(#arrow)"/>
+  <rect x="734" y="450" width="200" height="124" rx="10" class="card"/>
+  <text x="748" y="473" class="h">relate serve :7402</text>
+  <text x="748" y="491" class="s">read-only</text>
+  <text x="748" y="512" class="t">Model-written Cypher</text>
+  <text x="748" y="530" class="t">(execute_cypher)</text>
+  <text x="748" y="548" class="t">EXPLAIN + ontology check</text>
+  <text x="748" y="566" class="t">Row and time caps</text>
 
-  <!-- Deploy edge: snapshot to the Vercel project -->
-  <path class="edge" d="M1230,790 L1262,790 L1262,530 L1002,530" marker-end="url(#arrow)"/>
-  <text x="1130" y="504" class="lbl" text-anchor="middle">eve deploy: sandbox template</text>
-  <text x="1130" y="518" class="lbl" text-anchor="middle">and static files</text>
+  <!-- ========== Runtime edges ========== -->
+  <!-- web service -> browser -->
+  <path d="M508,194 L402,194" class="edge" marker-end="url(#arrow)"/>
+  <text x="445" y="185" class="lbl" text-anchor="middle">static</text>
+  <!-- UI <-> agent, streamed -->
+  <path d="M382,330 C440,330 450,276 508,276" class="edge" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text x="445" y="356" class="lbl" text-anchor="middle">/eve/v1/*</text>
+  <text x="445" y="372" class="lbl" text-anchor="middle">streamed</text>
+  <!-- agent -> OpenAI -->
+  <path d="M508,350 C455,350 450,556 402,556" class="edge" marker-end="url(#arrow)"/>
+  <!-- agent -> sandbox -->
+  <path d="M730,368 L730,390" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- ========== Build time ========== -->
+  <text x="30" y="664" class="band">BUILD TIME</text>
+  <rect x="30" y="676" width="940" height="224" rx="14" fill="#faf5ff" stroke="#9333ea" stroke-width="1.5"/>
+  <text x="50" y="704" class="group">pipeline/, run with make graph (not deployed)</text>
+
+  <rect x="50" y="718" width="130" height="56" rx="10" class="card"/>
+  <text x="115" y="742" class="step" text-anchor="middle">generate</text>
+  <text x="115" y="761" class="stepsub" text-anchor="middle">seeded data</text>
+
+  <rect x="204" y="718" width="130" height="56" rx="10" class="card"/>
+  <text x="269" y="742" class="step" text-anchor="middle">narrate</text>
+  <text x="269" y="761" class="stepsub" text-anchor="middle">OpenAI case notes</text>
+
+  <rect x="358" y="718" width="130" height="56" rx="10" class="card"/>
+  <text x="423" y="742" class="step" text-anchor="middle">embed</text>
+  <text x="423" y="761" class="stepsub" text-anchor="middle">OpenAI vectors</text>
+
+  <rect x="512" y="718" width="130" height="56" rx="10" class="card"/>
+  <text x="577" y="742" class="step" text-anchor="middle">gds</text>
+  <text x="577" y="761" class="stepsub" text-anchor="middle">graph algorithms</text>
+
+  <rect x="666" y="718" width="130" height="56" rx="10" class="card"/>
+  <text x="731" y="742" class="step" text-anchor="middle">export</text>
+  <text x="731" y="761" class="stepsub" text-anchor="middle">relate pull</text>
+
+  <rect x="820" y="718" width="130" height="56" rx="10" class="card"/>
+  <text x="885" y="742" class="step" text-anchor="middle">finalize</text>
+  <text x="885" y="761" class="stepsub" text-anchor="middle">ontology, indexes</text>
+
+  <path d="M180,746 L202,746" class="edge" marker-end="url(#arrow)"/>
+  <path d="M334,746 L356,746" class="edge" marker-end="url(#arrow)"/>
+  <path d="M488,746 L510,746" class="edge" marker-end="url(#arrow)"/>
+  <path d="M642,746 L664,746" class="edge" marker-end="url(#arrow)"/>
+  <path d="M796,746 L818,746" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- Neo4j -->
+  <rect x="50" y="802" width="592" height="80" rx="10" fill="#ffffff" stroke="#9333ea" stroke-width="1.2"/>
+  <text x="66" y="826" class="h">Neo4j Enterprise + Graph Data Science (docker compose)</text>
+  <text x="66" y="848" class="t">FastRP · KNN · Node Similarity · Leiden · PageRank</text>
+  <text x="66" y="868" class="t">Fixed seed and anchor date, concurrency 1; export reads it</text>
+  <path d="M115,776 L115,800" class="dash"/>
+  <path d="M269,776 L269,800" class="dash"/>
+  <path d="M423,776 L423,800" class="dash"/>
+  <path d="M577,776 L577,800" class="dash"/>
+
+  <!-- Committed snapshot -->
+  <rect x="666" y="802" width="284" height="80" rx="10" fill="#ffffff" stroke="#16a34a" stroke-width="1.4"/>
+  <text x="682" y="826" class="h">Committed snapshot (in git)</text>
+  <text x="682" y="848" class="mono">agent/sandbox/workspace/graph</text>
+  <text x="682" y="868" class="mono">apps/web/public/graph/*.jsonl</text>
+  <path d="M885,776 L885,800" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- snapshot -> deployed app -->
+  <path d="M950,842 L984,842 L984,628 L780,628 L780,608" class="edge" marker-end="url(#arrow)"/>
+  <text x="972" y="648" class="lbl" text-anchor="end">deploys with the app: sandbox template and static files</text>
 </svg>
