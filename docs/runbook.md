@@ -152,8 +152,7 @@ Set these in the Vercel project. Only the first is required:
 
 The demo is public, so it relies on layered controls:
 
-1. **BotID** (temporarily off: `BOTID_ENFORCED = false` in `agent/channels/eve.ts`, so the deployed demo can be
-   tested with scripted clients; set it back to `true` to restore it):
+1. **BotID**:
    - `apps/web/instrumentation-client.ts` attaches the challenge to `POST /eve/v1/session` and `POST /eve/v1/session/*` (eve's routes are singular).
    - `agent/channels/eve.ts` rejects POSTs that fail `checkBotId()`.
    - `EVE_PUBLIC=false` closes the agent to browsers entirely.
