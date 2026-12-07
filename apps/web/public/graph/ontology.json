@@ -1,6 +1,6 @@
 {
  "schema": "https://neo4j.com/docs/ontology-graph-spec/1.1.0/schema.json",
- "version": "cc34f19d1ac6",
+ "version": "2abdbfde3585",
  "id": "context-graph",
  "name": "Context Graph",
  "description": "Financial-services decision graph: customers, accounts, transactions, and the decisions made about them with full reasoning, plus GDS analytics (FastRP, KNN, Leiden, PageRank, Node Similarity).",
@@ -498,7 +498,7 @@
    ],
    "extensions": {
     "custom": {
-     "count": 101
+     "count": 64
     }
    }
   },
@@ -1382,7 +1382,7 @@
    },
    "extensions": {
     "custom": {
-     "count": 5124
+     "count": 5514
     }
    }
   },
