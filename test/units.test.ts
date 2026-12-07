@@ -5,7 +5,7 @@ import { rrf } from "../agent/lib/precedents";
 import { parseRq } from "../agent/lib/relate";
 import { graphFrom, slimProperties, slimRows } from "../agent/lib/graph";
 import { decisionIdFor } from "../agent/lib/record";
-import { estimateCostUsd, overResearcherCap, overSessionCap, researcherCapUsd, sessionCapUsd } from "../agent/lib/cost";
+import { costUsd, DEFAULT_PRICES, estimateCostUsd, overResearcherCap, overSessionCap, researcherCapUsd, sessionCapUsd } from "../agent/lib/cost";
 import { codeOnly, runUntrusted, withRowCap } from "../agent/lib/cypher";
 import { emptySessionView, foldEvents, usage } from "eve/events";
 import costCap from "../agent/hooks/cost-cap";
@@ -71,8 +71,15 @@ describe("helpers", () => {
     expect(decisionIdFor("c1")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
   });
   it("cost estimate uses tokens when costUsd is absent", () => {
-    expect(estimateCostUsd({ inputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 0 })).toBeCloseTo(1.25);
+    expect(estimateCostUsd({ inputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 0 })).toBeCloseTo(DEFAULT_PRICES.input);
     expect(estimateCostUsd({ inputTokens: 1, cacheReadTokens: 0, outputTokens: 1, costUsd: 0.3 })).toBe(0.3);
+  });
+  it("cost charges cached input at the cached rate, and the browser and the cap agree", () => {
+    const u = { inputTokens: 32_591, cacheReadTokens: 22_232, outputTokens: 2_120 };
+    // 10,359 fresh × $0.10 + 22,232 cached × $0.01 + 2,120 output × $0.50, per million tokens
+    expect(costUsd(u)).toBeCloseTo(0.0023, 4);
+    expect(estimateCostUsd(u)).toBeCloseTo(costUsd(u), 10);
+    expect(costUsd(u, { input: 1, cachedInput: 1, output: 1 })).toBeCloseTo(0.034711, 6);
   });
   it("slimRows drops embeddings everywhere but keeps node shape", () => {
     const rows = slimRows([
@@ -108,20 +115,22 @@ function runHook(handler: any, event: unknown, view: unknown) {
 
 describe("cost cap", () => {
   it("trips at the session cap on total usage, including a subagent's", () => {
-    expect(overSessionCap({ inputTokens: 100_000, cacheReadTokens: 0, outputTokens: 1_000 })).toBe(false); // ~$0.135
-    expect(overSessionCap({ inputTokens: 400_000, cacheReadTokens: 0, outputTokens: 1_000 })).toBe(true); // ~$0.51
+    expect(overSessionCap({ inputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 1_000 })).toBe(false); // ~$0.10
+    expect(overSessionCap({ inputTokens: 5_000_000, cacheReadTokens: 0, outputTokens: 1_000 })).toBe(true); // ~$0.50
     expect(overSessionCap({ inputTokens: 0, cacheReadTokens: 0, outputTokens: 60_000 })).toBe(true);
     expect(researcherCapUsd()).toBeCloseTo(sessionCapUsd() / 4);
-    expect(overResearcherCap({ inputTokens: 100_000, cacheReadTokens: 0, outputTokens: 1_000 })).toBe(true);
+    expect(overResearcherCap({ inputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 1_000 })).toBe(false); // ~$0.10
+    expect(overResearcherCap({ inputTokens: 1_300_000, cacheReadTokens: 0, outputTokens: 1_000 })).toBe(true); // ~$0.13
+    expect(overResearcherCap({ inputTokens: 0, cacheReadTokens: 0, outputTokens: 15_000 })).toBe(true);
   });
 
   it("ends the session before a model call once total usage is over the cap (accepting the budget prompt can't buy more)", () => {
     const handler = (costCap.events as any)["model.requested"];
     const event = { type: "model.requested", data: { owner: { turnId: "t1" }, runId: "r2" } };
-    expect(runHook(handler, event, viewWith([{ input: 100_000, output: 1_000 }]))).toEqual([]);
+    expect(runHook(handler, event, viewWith([{ input: 1_250_000, output: 1_000 }]))).toEqual([]); // ~$0.13
     // The parent's own runs are under the cap; the delegated researcher's usage pushes the total over.
-    const over = viewWith([{ input: 100_000, output: 1_000 }, { input: 300_000, output: 5_000, delegated: true }]);
-    expect(usage(over).total.inputTokens).toBe(400_000);
+    const over = viewWith([{ input: 1_250_000, output: 1_000 }, { input: 3_750_000, output: 5_000, delegated: true }]); // ~$0.50
+    expect(usage(over).total.inputTokens).toBe(5_000_000);
     expect(runHook(handler, event, over)).toHaveLength(1);
   });
 
@@ -132,8 +141,8 @@ describe("cost cap", () => {
     expect(runHook(opened, budget, viewWith([]))).toHaveLength(1);
     expect(runHook(opened, approval, viewWith([]))).toEqual([]);
     const requested = (researcherCap.events as any)["model.requested"];
-    expect(runHook(requested, {}, viewWith([{ input: 150_000, output: 1_000 }]))).toHaveLength(1);
-    expect(runHook(requested, {}, viewWith([{ input: 10_000, output: 500 }]))).toEqual([]);
+    expect(runHook(requested, {}, viewWith([{ input: 1_300_000, output: 1_000 }]))).toHaveLength(1); // ~$0.13
+    expect(runHook(requested, {}, viewWith([{ input: 100_000, output: 500 }]))).toEqual([]); // ~$0.01
   });
 });
 

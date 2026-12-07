@@ -19,6 +19,7 @@ import { activity, callPreview, openInteractions, session as sessionOf, usage } 
 import type { ConversationAgentSession } from "eve/client";
 import type { Decision, GraphData, GraphNode } from "@/lib/api";
 import type { QueryLogEntry } from "../../../agent/lib/inspect";
+import { costUsd } from "../../../agent/lib/cost";
 import type { InspectorTarget } from "./QueryInspector";
 import { colorFor, displayName, humanize } from "./graph-style";
 
@@ -65,9 +66,9 @@ export function mergeGraphs(graphs: GraphData[]): GraphData {
 
 const toolParts = (m: EveMessage) => m.parts.filter((p): p is EveToolPart => p.type === "tool" && !p.hidden && p.kind !== "control");
 
-// Client-side estimate with the same default list prices as agent/lib/cost.ts.
-const estimateUsd = (u: { inputTokens: number; cacheReadTokens: number; outputTokens: number; costUsd?: number }) =>
-  typeof u.costUsd === "number" ? u.costUsd : (Math.max(0, u.inputTokens - u.cacheReadTokens) * 1.25 + u.cacheReadTokens * 0.125 + u.outputTokens * 10) / 1e6;
+// Cost at the model's list prices (agent/lib/cost.ts, the same prices as the agent's cost cap).
+// Most turns cost well under a cent, so small amounts keep four decimals.
+const formatUsd = (usd: number) => "$" + usd.toFixed(usd < 0.01 ? 4 : 3);
 const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
 
 export function ChatInterface({
@@ -333,7 +334,7 @@ function StatusStrip({ view, busy, budgetReached }: { view: ReturnType<typeof us
         : <Text color="fg.subtle" flex={1}>{budgetReached ? "Demo budget reached" : "Ready"}</Text>}
       {tokens > 0 && (
         <Text color="fg.muted" flexShrink={0} title={`${u.inputTokens.toLocaleString()} input (${u.cacheReadTokens.toLocaleString()} cached) · ${u.outputTokens.toLocaleString()} output tokens`}>
-          {compact(tokens)} tokens · ~${estimateUsd(u).toFixed(3)}
+          {compact(tokens)} tokens · ~{formatUsd(costUsd(u))}
         </Text>
       )}
     </Flex>
