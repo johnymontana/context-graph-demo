@@ -4,9 +4,7 @@ A demonstration project showing how to build and use **Context Graphs** for AI-p
 
 Live demo: https://context-graph-demo.vercel.app
 
-![The agent's answer to a credit question, with its tool steps on the left and the graph it used on the right](img/answer-with-graph.png)
-
-![Architecture: browser (Next.js UI, Relate WASM), Vercel (web service, eve agent, a Vercel Sandbox per conversation running Relate), OpenAI, and the build-time pipeline on Neo4j + GDS](img/architecture.svg)
+![The agent's answer to a credit question: the question, its tool steps with query timings and the recommendation on the left, and the graph the tools used on the right](img/answer-with-graph.png)
 
 ## What is a Context Graph?
 
@@ -32,7 +30,7 @@ Key concepts:
 - **An ontology in the graph:** the schema is a [Neo4j Ontology Graph Spec](https://neo4j.com/docs/ontology-graph-spec/) 1.1.0 document, stored in the Relate snapshot (`db.ontology.set`). It is descriptive as well as a schema: every node and relationship type has a description, properties carry units, ranges, allowed values (`one_of`) and id formats (`pattern`), and node types list `aliases` ("customer" → Person). The agent grounds its Cypher on it through `CALL db.ontology.get()`, and `execute_cypher` reviews each query against it: unknown names get the ontology's suggestion, and values outside `one_of` get the allowed values. The browser's schema drawer and console read the same document from relate-wasm.
 - **Decision traces:** reasoning, causal chains, similar decisions, and structural lookalikes from FastRP vectors, searched in the browser. Recording a decision needs your approval; the new decision, the session and the tool calls behind it are written to the conversation's own copy of the graph.
 
-![A recorded decision: the "Record credit approval" step in the chat, and the new decision's trace graph (similar decisions, policy, tool calls, agent session, community)](img/recorded-decision.png)
+![A recorded decision: the "Decision recorded" card in the chat, and the new decision's trace graph with its similar decisions, policy, account, customer, tool calls, the chat session and its cluster](img/recorded-decision.png)
 
 On a phone, the chat, the graph and the details panel are tabs:
 
@@ -99,22 +97,19 @@ Semantic similarity (text embeddings), keyword search and structural similarity 
 
 ## Architecture
 
-```
-build time (pipeline/, make graph)                         runtime (one Vercel project)
-──────────────────────────────────                         ────────────────────────────
-generate ─► narrate ─► embed ─► gds ─► relate pull ─► finalize
-└──────── Neo4j + GDS ────────────┘                            ├► agent/sandbox/workspace/graph ──► eve agent (/eve/v1/*)
-                                                               │                                    └ Vercel Sandbox per chat,
-                                                               │                                      relate serve :7401 (tools)
-                                                               │                                      and :7402 (read-only Cypher)
-                                                               └► apps/web/public/graph/*.jsonl ───► Next.js UI (apps/web)
-                                                                                                    └ Relate WASM in a Web Worker,
-                                                                                                      cached in OPFS
-```
+![Architecture. Runtime: the visitor's browser runs the Next.js UI and Relate WASM over a copy of the snapshot. One Vercel project serves the web app and an eve agent; each conversation gets a Vercel Sandbox where Relate serves its own copy of the snapshot on a writer port (7401) and a read-only port (7402). The agent calls OpenAI. Build time: the pipeline generates the data in Neo4j, adds narratives, embeddings and GDS features, exports it with relate pull, and finalize writes the committed snapshot that deploys with the app.](img/architecture.svg)
 
-- **Neo4j runs only at build time.** It generates the data, adds narratives and embeddings and runs GDS (FastRP, KNN, Node Similarity, Leiden, PageRank). `relate pull` exports the result, and `finalize` turns it into the committed snapshot.
-- **The agent** (`agent/`) is an eve agent on OpenAI. Each conversation gets a Vercel Sandbox with its own copy of the snapshot, served by `relate serve`. The only runtime credential is `OPENAI_API_KEY`.
-- **The UI** (`apps/web`) is Next.js 16 on `useEveAgent`. The graph panel, the decision trace and the Cypher console run on Relate (WebAssembly) in the visitor's browser.
+How a question flows:
+
+1. The browser sends the message to the eve agent at `/eve/v1/*` and streams the reply. The conversation's Vercel Sandbox starts when you focus the input, with its own copy of the snapshot.
+2. The model picks tools. Each tool runs its Cypher in the sandbox through `bin/rq`: the tools' own queries on the writer server (`:7401`), and model-written `execute_cypher` statements on the read-only server (`:7402`), after an `EXPLAIN` and an ontology check.
+3. Each step streams its progress and result: the nodes and relationships it used, its queries, the `PROFILE` plan and engine time. The UI merges those nodes into the graph panel and lights up the ones each step touches.
+4. Exploring the graph runs in your browser: the decision trace, expanding a node, structural lookalikes and the Cypher console query Relate WASM directly, with no round trip to the agent.
+5. Recording a decision asks for your approval, then writes the decision, the chat session and its tool calls into that conversation's sandbox. The shared snapshot never changes.
+
+- **Neo4j runs only at build time.** It generates the data, adds narratives and embeddings and runs GDS (FastRP, KNN, Node Similarity, Leiden, PageRank). `relate pull` exports the result, and `finalize` adds the ontology and indexes and writes the committed snapshot.
+- **The agent** (`agent/`) is an eve agent on OpenAI, with a hard per-conversation cost cap. The only runtime credential is `OPENAI_API_KEY`.
+- **The UI** (`apps/web`) is Next.js 16 on eve's React client (`useEveAgent`). The graph panel, the decision trace and the Cypher console run on Relate (WebAssembly) in the visitor's browser, cached in OPFS.
 
 ## Quick start
 
@@ -155,6 +150,8 @@ See [docs/runbook.md](docs/runbook.md) for the pipeline, deployment, abuse and c
 context-graph/
 ├── agent/                 # eve agent
 │   ├── agent.ts           #   model, limits, sandbox
+│   ├── channels/          #   the HTTP channel the UI talks to
+│   ├── hooks/             #   per-conversation cost cap
 │   ├── instructions.md    #   system instructions
 │   ├── tools/             #   tools (one file each)
 │   ├── skills/            #   credit-decision, fraud-investigation, exception-request
@@ -198,7 +195,7 @@ context-graph/
 
 ## Data model
 
-![Data model: Decision at the centre, linked to Person, Organization, Account, Policy, Employee, DecisionCommunity, other decisions, alerts and support tickets, and the AgentSession and ToolCall nodes record_decision writes](img/data-model.svg)
+![Data model. Decision is at the centre: ABOUT a Person, Organization or Account, APPLIED_POLICY a Policy, MADE_BY an Employee, in a DecisionCommunity, and linked to other decisions (CAUSED, INFLUENCED, PRECEDENT_FOR, CITED, HAS_SIMILAR_FACTORS). People OWN accounts and WORK_FOR organizations; transactions go FROM_ACCOUNT and TO_ACCOUNT; accounts form communities and share transactions. Alerts and support tickets are REGARDING an account and RESOLVED_BY a decision. record_decision writes an AgentSession and ToolCall nodes.](img/data-model.svg)
 
 ### Core entities
 - `Person`, `Organization`: customers;
